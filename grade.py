@@ -6,7 +6,7 @@ sistema (Markdown), e escreve UM relatório em Markdown com notas sugeridas e
 observações, para o professor dar a palavra final.
 
 Model-agnostic via LiteLLM: escolha o modelo com --model
-(ex.: gpt-4o-mini, gemini/gemini-2.5-flash, ollama/llama3.1, claude-sonnet-5).
+(ex.: gemini/gemini-3.5-flash, gpt-5.4, ollama/llama3.1, claude-sonnet-5).
 
 Privacidade: os nomes dos alunos NÃO são enviados à API. Cada aluno recebe um
 id interno (S01, S02...) usado nas chamadas; os nomes são reanexados apenas
@@ -14,7 +14,7 @@ localmente, na hora de escrever o relatório.
 
 Uso:
     python grade.py --key examples/grading_key.yaml \\
-                    --answers examples/answers.csv --model gpt-4o-mini
+                    --answers examples/answers.csv --model gpt-5.4
     python grade.py --key ... --answers ... --dry-run   # sem chamar a API
 """
 from __future__ import annotations
@@ -438,8 +438,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Corretor-assistente de provas discursivas.")
     ap.add_argument("--key", required=True, help="Gabarito YAML.")
     ap.add_argument("--answers", required=True, help="CSV largo com as respostas.")
-    ap.add_argument("--model", default=os.environ.get("QUIZ_GRADER_MODEL", "gpt-4o-mini"),
-                    help="String de modelo do LiteLLM (ex.: gpt-4o-mini, gemini/gemini-2.5-flash).")
+    ap.add_argument("--model", default=os.environ.get("QUIZ_GRADER_MODEL", "gemini/gemini-3.5-flash"),
+                    help="String de modelo do LiteLLM (ex.: gemini/gemini-3.5-flash, gpt-5.4).")
     ap.add_argument("--system-prompt", dest="system_prompt", default="system_prompt.md")
     ap.add_argument("--out", default="report.md")
     ap.add_argument("--id-column", dest="id_column", default=None,

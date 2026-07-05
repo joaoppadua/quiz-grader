@@ -112,8 +112,8 @@ montado** — para você ver se tudo bateu.
 **2. Corrija de verdade:**
 
 ```bash
-python grade.py --key examples/grading_key.yaml --answers examples/answers.csv \
-                --model gpt-4o-mini --out report.md
+python grade.py --key examples/grading_key.yaml --answers examples/answers.csv --out report.md
+# usa o modelo padrão (gemini/gemini-3.5-flash); troque com --model se quiser
 ```
 
 **3. Abra `report.md`.** No topo, o **Resumo** (nota por questão + total de toda
@@ -125,7 +125,7 @@ a turma); abaixo, a análise por aluno com espaço para a `nota final: ____`.
 |---|---|---|
 | `--key` | — | Gabarito YAML (obrigatório). |
 | `--answers` | — | CSV de respostas (obrigatório). |
-| `--model` | `QUIZ_GRADER_MODEL` ou `gpt-4o-mini` | Modelo do LiteLLM. |
+| `--model` | `QUIZ_GRADER_MODEL` ou `gemini/gemini-3.5-flash` | Modelo do LiteLLM. |
 | `--system-prompt` | `system_prompt.md` | Trocar o "cérebro" do corretor. |
 | `--out` | `report.md` | Onde salvar o relatório. |
 | `--id-column` | (detectar) | Nome da coluna que identifica o aluno. |
@@ -136,8 +136,8 @@ a turma); abaixo, a análise por aluno com espaço para a `nota final: ____`.
 
 | Provedor | `--model` | Chave no `.env` |
 |---|---|---|
-| OpenAI (ChatGPT) | `gpt-4o-mini`, `gpt-4o` | `OPENAI_API_KEY` |
-| Google Gemini | `gemini/gemini-2.5-flash` | `GEMINI_API_KEY` |
+| Google Gemini **(padrão)** | `gemini/gemini-3.5-flash` | `GEMINI_API_KEY` |
+| OpenAI (ChatGPT) | `gpt-5.4` | `OPENAI_API_KEY` |
 | Anthropic (Claude) | `claude-sonnet-5` | `ANTHROPIC_API_KEY` |
 | Local (Ollama) | `ollama/llama3.1` | — (nada sai da máquina) |
 

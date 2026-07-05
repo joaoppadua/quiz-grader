@@ -234,7 +234,7 @@ def test_render_report_summary_matrix_and_per_student():
         ], "muito bom", 9.5, 10),
         Grading("S02", [], "", 0, 10, error="ValueError: JSON incompleto"),
     ]
-    md = render_report(key, results, id_to_name, model="gpt-4o-mini")
+    md = render_report(key, results, id_to_name, model="gpt-5.4")
     # Cabeçalho da matriz tem uma coluna por questão + total
     assert "| Aluno | Q1 | Q2 | Q3 | Nota sugerida | Observações |" in md
     # Linha da Ana com total
