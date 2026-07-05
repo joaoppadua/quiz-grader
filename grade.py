@@ -1,0 +1,505 @@
+#!/usr/bin/env python3
+"""grade.py — corretor-assistente de provas discursivas via LLM.
+
+Lê um gabarito (YAML), as respostas dos alunos (CSV largo) e um prompt de
+sistema (Markdown), e escreve UM relatório em Markdown com notas sugeridas e
+observações, para o professor dar a palavra final.
+
+Model-agnostic via LiteLLM: escolha o modelo com --model
+(ex.: gpt-4o-mini, gemini/gemini-2.5-flash, ollama/llama3.1, claude-sonnet-5).
+
+Privacidade: os nomes dos alunos NÃO são enviados à API. Cada aluno recebe um
+id interno (S01, S02...) usado nas chamadas; os nomes são reanexados apenas
+localmente, na hora de escrever o relatório.
+
+Uso:
+    python grade.py --key examples/grading_key.yaml \\
+                    --answers examples/answers.csv --model gpt-4o-mini
+    python grade.py --key ... --answers ... --dry-run   # sem chamar a API
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import yaml
+
+# ---------------------------------------------------------------------------
+# Estruturas de dados
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Question:
+    n: int
+    text: str
+    model_answer: str
+    notes: str
+    max_points: float
+
+
+@dataclass
+class Key:
+    quiz: str
+    scale: float
+    language: str
+    strictness: str
+    partial_credit: bool
+    blank_answer_score: float
+    instructions: str
+    questions: list[Question]
+
+
+@dataclass
+class Student:
+    name: str
+    answers: list[str]
+
+
+@dataclass
+class QResult:
+    n: int
+    suggested_points: float
+    max_points: float
+    observation: str
+
+
+@dataclass
+class Grading:
+    student_id: str
+    questions: list[QResult]
+    overall: str
+    total: float
+    max_total: float
+    error: str | None = None
+
+
+# Colunas que nunca são resposta (exportações de formulários costumam incluí-las).
+# Mantido enxuto para não descartar por engano uma coluna de questão legítima.
+IGNORED_COLUMNS = {"timestamp", "carimbo de data/hora"}
+# Nomes prováveis da coluna que identifica o aluno, em ordem de preferência para
+# EXIBIÇÃO (prefere um nome legível a um número de matrícula). Todas elas são
+# excluídas das respostas enviadas ao modelo — ver load_answers.
+ID_COLUMN_PRIORITY = ["nome", "name", "aluno", "email", "e-mail", "matrícula", "matricula", "id"]
+ID_COLUMN_NAMES = set(ID_COLUMN_PRIORITY)
+
+
+# ---------------------------------------------------------------------------
+# Formatação de números (inteiros sem casas; frações enxutas)
+# ---------------------------------------------------------------------------
+
+
+def fmt(x) -> str:
+    x = float(x)
+    if abs(x - round(x)) < 1e-9:
+        return str(int(round(x)))
+    return f"{x:.2f}".rstrip("0").rstrip(".")
+
+
+def _cell(s) -> str:
+    """Deixa um texto seguro para uma célula de tabela Markdown."""
+    return str(s).replace("\n", " ").replace("|", "\\|").strip()
+
+
+# ---------------------------------------------------------------------------
+# Carregamento das entradas
+# ---------------------------------------------------------------------------
+
+
+def load_key(path) -> Key:
+    """Lê o gabarito YAML e calcula o máximo de pontos de cada questão."""
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig"))
+    if not data or not data.get("questions"):
+        raise ValueError("A chave de correção não tem questões (campo 'questions').")
+
+    grading = data.get("grading", {}) or {}
+    scale = float(grading.get("scale", 10))
+    raw = data["questions"]
+
+    weights = [q.get("weight") for q in raw]
+    if all(w is None for w in weights):
+        maxes = [scale / len(raw)] * len(raw)
+    else:
+        filled = [float(w) if w is not None else 1.0 for w in weights]
+        total_w = sum(filled) or 1.0
+        maxes = [scale * w / total_w for w in filled]
+
+    questions = [
+        Question(
+            n=i + 1,
+            text=str(q.get("question", "") or "").strip(),
+            model_answer=str(q.get("model_answer", "") or "").strip(),
+            notes=str(q.get("notes", "") or "").strip(),
+            max_points=round(maxes[i], 4),
+        )
+        for i, q in enumerate(raw)
+    ]
+
+    return Key(
+        quiz=str(data.get("quiz", "Prova")),
+        scale=scale,
+        language=str(grading.get("language") or "Portuguese").strip(),
+        strictness=str(grading.get("strictness") or "brando").strip(),
+        partial_credit=bool(grading.get("partial_credit", True)),
+        blank_answer_score=float(grading.get("blank_answer_score", 0)),
+        instructions=str(grading.get("instructions", "") or "").strip(),
+        questions=questions,
+    )
+
+
+def load_system_prompt(path) -> str:
+    return Path(path).read_text(encoding="utf-8-sig")
+
+
+def load_answers(path, id_column=None):
+    """Lê o CSV largo. Retorna (lista de Student, cabeçalhos das colunas de resposta).
+
+    A coluna de identificação é: a informada em --id-column, senão uma coluna com
+    nome conhecido (nome/email/aluno/...), senão a primeira. As colunas restantes
+    (exceto as de controle, como Timestamp) são as respostas, na ordem.
+    """
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        rows = list(csv.reader(f))
+    if not rows:
+        raise ValueError("O CSV de respostas está vazio.")
+
+    header = rows[0]
+    norm = [h.strip().lower() for h in header]
+
+    if id_column is not None:
+        if id_column in header:
+            id_idx = header.index(id_column)
+        elif id_column.strip().lower() in norm:
+            id_idx = norm.index(id_column.strip().lower())
+        else:
+            raise ValueError(f"Coluna de identificação '{id_column}' não encontrada no CSV.")
+    else:
+        id_idx = next((norm.index(w) for w in ID_COLUMN_PRIORITY if w in norm), 0)
+
+    # PRIVACIDADE: exclui das respostas TODAS as colunas que parecem identificar
+    # o aluno (nome, e-mail, matrícula…), não só a escolhida como identificador —
+    # assim um nome nunca é enviado ao modelo como se fosse uma resposta.
+    id_like = [i for i, h in enumerate(norm) if h in ID_COLUMN_NAMES]
+    if len(id_like) > 1:
+        print(f"[aviso] Mais de uma coluna parece identificar o aluno "
+              f"({[header[i] for i in id_like]}). Usando '{header[id_idx]}' como "
+              f"identificador; as demais NÃO serão enviadas como resposta "
+              f"(use --id-column para escolher outra).", file=sys.stderr)
+    answer_idx = [
+        i for i, h in enumerate(norm)
+        if i != id_idx and h not in IGNORED_COLUMNS and h not in ID_COLUMN_NAMES
+    ]
+
+    students = []
+    for r in rows[1:]:
+        if not any(cell.strip() for cell in r):
+            continue  # pula linhas totalmente vazias
+        name = (r[id_idx].strip() if id_idx < len(r) else "") or "(sem nome)"
+        answers = [(r[i].strip() if i < len(r) else "") for i in answer_idx]
+        students.append(Student(name=name, answers=answers))
+
+    return students, [header[i] for i in answer_idx]
+
+
+def anonymize(students):
+    """Atribui ids internos S01, S02… e devolve (respostas anônimas, id→nome)."""
+    anon, id_to_name = [], {}
+    for i, s in enumerate(students, start=1):
+        sid = f"S{i:02d}"
+        id_to_name[sid] = s.name
+        anon.append({"id": sid, "answers": s.answers})
+    return anon, id_to_name
+
+
+# ---------------------------------------------------------------------------
+# Montagem do prompt
+# ---------------------------------------------------------------------------
+
+JSON_CONTRACT = """\
+## Formato da resposta (obrigatório)
+Responda APENAS com um objeto JSON válido, sem nenhum texto fora dele e sem
+cercas de código (```). Use exatamente esta estrutura:
+
+{
+  "questions": [
+    {"n": 1, "suggested_points": 0, "observation": "..."}
+  ],
+  "overall_observation": "..."
+}
+
+Regras:
+- Inclua um item em "questions" para cada questão, na ordem, com o número "n".
+- "suggested_points" é um número entre 0 e o máximo daquela questão (indicado
+  no enunciado como "(máx: X)"). Nunca ultrapasse o máximo.
+- Não calcule o total: ele é somado fora do modelo."""
+
+
+def render_key_block(key: Key) -> str:
+    L = [f"# Prova: {key.quiz}", "", "## Instruções de correção",
+         f"- Escala: 0 a {fmt(key.scale)}",
+         f"- Idioma das observações: {key.language}"]
+    if key.strictness:
+        L.append(f"- Rigor: {key.strictness}")
+    L.append(f"- Crédito parcial: {'sim' if key.partial_credit else 'não'}")
+    L.append(f"- Resposta em branco vale: {fmt(key.blank_answer_score)}")
+    if key.instructions:
+        L.append("- Instruções do professor para esta prova:")
+        L.append(key.instructions)
+    L += ["", "## Questões e gabarito"]
+    for q in key.questions:
+        L += ["", f"### Questão {q.n} (máx: {fmt(q.max_points)})",
+              f"**Enunciado:** {q.text}",
+              f"**Resposta-modelo:** {q.model_answer}"]
+        if q.notes:
+            L.append(f"**Notas ao corretor:** {q.notes}")
+    return "\n".join(L)
+
+
+def build_messages(system_prompt: str, key: Key, answers: list[str]):
+    system = system_prompt.rstrip() + "\n\n" + JSON_CONTRACT
+    parts = [render_key_block(key), "", "## Respostas do aluno"]
+    for q in key.questions:
+        idx = q.n - 1
+        ans = answers[idx].strip() if idx < len(answers) else ""
+        parts += ["", f"### Resposta à questão {q.n}", ans or "(em branco)"]
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": "\n".join(parts)},
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Correção
+# ---------------------------------------------------------------------------
+
+
+def extract_json(text: str) -> dict:
+    """Extrai um objeto JSON de uma resposta do modelo, de forma tolerante."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\n?", "", text)
+        text = re.sub(r"\n?```$", "", text.strip())
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    # Fallback: decodifica o primeiro objeto JSON a partir da primeira "{".
+    # raw_decode lida corretamente com chaves dentro de strings (ex.: uma
+    # observação que contém "{" ou "}") e ignora o texto que vier depois.
+    start = text.find("{")
+    if start == -1:
+        raise ValueError("Nenhum objeto JSON encontrado na resposta do modelo.")
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(text, start)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"JSON inválido na resposta do modelo: {e}") from e
+    return obj
+
+
+def compute_total(grading: Grading, key: Key) -> float:
+    """Soma os pontos por questão NO CÓDIGO (não confia na aritmética do modelo)."""
+    total = sum(q.suggested_points for q in grading.questions)
+    return round(min(total, key.scale), 4)
+
+
+def _grading_from_data(data: dict, key: Key, student_id: str) -> Grading:
+    by_n = {}
+    for item in data.get("questions", []):
+        try:
+            by_n[int(item.get("n"))] = item
+        except (TypeError, ValueError):
+            continue
+    qresults = []
+    for q in key.questions:
+        item = by_n.get(q.n, {})
+        try:
+            pts = float(item.get("suggested_points", 0))
+        except (TypeError, ValueError):
+            pts = 0.0
+        pts = max(0.0, min(pts, q.max_points))
+        qresults.append(QResult(
+            n=q.n, suggested_points=round(pts, 4), max_points=q.max_points,
+            observation=str(item.get("observation", "") or "").strip(),
+        ))
+    g = Grading(
+        student_id=student_id, questions=qresults,
+        overall=str(data.get("overall_observation", "") or "").strip(),
+        total=0.0, max_total=key.scale,
+    )
+    g.total = compute_total(g, key)
+    return g
+
+
+def grade_student(model, system_prompt, key, answers, student_id="?") -> Grading:
+    """Chama o LLM para um aluno e devolve o Grading. Falha suave: nunca levanta."""
+    import litellm  # import tardio: --dry-run e os testes não precisam do litellm
+
+    messages = build_messages(system_prompt, key, answers)
+    last_err = None
+    for _ in range(2):  # uma nova tentativa em caso de resposta não-parseável
+        try:
+            resp = litellm.completion(
+                model=model, messages=messages, temperature=0.2, num_retries=3,
+            )
+            content = resp.choices[0].message.content or ""
+            return _grading_from_data(extract_json(content), key, student_id)
+        except Exception as e:  # noqa: BLE001 — falha suave por aluno
+            last_err = e
+    return Grading(
+        student_id=student_id, questions=[], overall="",
+        total=0.0, max_total=key.scale,
+        error=f"{type(last_err).__name__}: {last_err}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Relatório
+# ---------------------------------------------------------------------------
+
+
+def render_report(key: Key, results: list[Grading], id_to_name, model="?", generated="") -> str:
+    L = [f"# Relatório de correção — {key.quiz}"]
+    meta = f"Modelo: {model} · Escala: 0–{fmt(key.scale)} · Alunos: {len(results)}"
+    if generated:
+        meta += f" · Gerado em: {generated}"
+    L += [meta, "", "## Resumo"]
+
+    cols = ["Aluno"] + [f"Q{q.n}" for q in key.questions] + ["Nota sugerida", "Observações"]
+    L.append("| " + " | ".join(cols) + " |")
+    L.append("|" + "|".join(["---"] * len(cols)) + "|")
+    for g in results:
+        name = _cell(id_to_name.get(g.student_id, g.student_id))
+        if g.error:
+            row = [name] + ["—"] * len(key.questions) + ["—", "⚠ erro de leitura — ver abaixo"]
+        else:
+            per_q = {q.n: q for q in g.questions}
+            cells = [
+                f"{fmt(per_q[q.n].suggested_points)} / {fmt(q.max_points)}" if q.n in per_q else "—"
+                for q in key.questions
+            ]
+            row = [name] + cells + [f"{fmt(g.total)} / {fmt(g.max_total)}", ""]
+        L.append("| " + " | ".join(row) + " |")
+
+    for g in results:
+        name = id_to_name.get(g.student_id, g.student_id)
+        L += ["", "---"]
+        if g.error:
+            L += [f"## {name} — ⚠ não foi possível corrigir automaticamente", "",
+                  f"Erro: `{g.error}`", "",
+                  "Corrija manualmente ou rode o script novamente."]
+            continue
+        L += [f"## {name} — sugerida {fmt(g.total)} / {fmt(g.max_total)}   ·   nota final: ____",
+              "", "| Q | Pontos | Observação |", "|---|---|---|"]
+        for q in g.questions:
+            L.append(f"| {q.n} | {fmt(q.suggested_points)} / {fmt(q.max_points)} | {_cell(q.observation)} |")
+        L += ["", f"**Geral:** {g.overall}"]
+
+    return "\n".join(L) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def _print_dry_run(key, system_prompt, anon, id_to_name, answer_headers):
+    print("=== MAPEAMENTO COLUNA → QUESTÃO ===")
+    for i, q in enumerate(key.questions):
+        col = repr(answer_headers[i]) if i < len(answer_headers) else "(faltando)"
+        print(f"  Q{q.n} (máx {fmt(q.max_points)})  ←  coluna CSV: {col}")
+    if len(answer_headers) > len(key.questions):
+        print(f"  [colunas extras ignoradas: {answer_headers[len(key.questions):]}]")
+
+    print("\n=== ANONIMIZAÇÃO (id → nome; fica só na sua máquina) ===")
+    for a in anon:
+        print(f"  {a['id']} → {id_to_name[a['id']]}")
+
+    print("\n=== PROMPT MONTADO (primeiro aluno) ===")
+    if anon:
+        for m in build_messages(system_prompt, key, anon[0]["answers"]):
+            print(f"\n----- {m['role'].upper()} -----\n{m['content']}")
+    print("\n(dry-run: nenhuma chamada de API foi feita.)")
+
+
+def main(argv=None) -> int:
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+
+    ap = argparse.ArgumentParser(description="Corretor-assistente de provas discursivas.")
+    ap.add_argument("--key", required=True, help="Gabarito YAML.")
+    ap.add_argument("--answers", required=True, help="CSV largo com as respostas.")
+    ap.add_argument("--model", default=os.environ.get("QUIZ_GRADER_MODEL", "gpt-4o-mini"),
+                    help="String de modelo do LiteLLM (ex.: gpt-4o-mini, gemini/gemini-2.5-flash).")
+    ap.add_argument("--system-prompt", dest="system_prompt", default="system_prompt.md")
+    ap.add_argument("--out", default="report.md")
+    ap.add_argument("--id-column", dest="id_column", default=None,
+                    help="Nome da coluna que identifica o aluno (padrão: detectar).")
+    ap.add_argument("--dry-run", dest="dry_run", action="store_true",
+                    help="Monta e imprime os prompts sem chamar a API.")
+    ap.add_argument("--limit", type=int, default=None,
+                    help="Corrigir apenas os N primeiros alunos.")
+    args = ap.parse_args(argv)
+
+    try:
+        key = load_key(args.key)
+        system_prompt = load_system_prompt(args.system_prompt)
+        students, answer_headers = load_answers(args.answers, args.id_column)
+    except FileNotFoundError as e:
+        print(f"[erro] Arquivo não encontrado: {e.filename}", file=sys.stderr)
+        return 1
+    except ValueError as e:
+        print(f"[erro] {e}", file=sys.stderr)
+        return 1
+
+    if args.limit:
+        students = students[: args.limit]
+    anon, id_to_name = anonymize(students)
+
+    if len(answer_headers) != len(key.questions):
+        print(f"[aviso] A chave tem {len(key.questions)} questão(ões), mas o CSV tem "
+              f"{len(answer_headers)} coluna(s) de resposta. Serão mapeadas as que alinharem.",
+              file=sys.stderr)
+
+    if args.dry_run:
+        _print_dry_run(key, system_prompt, anon, id_to_name, answer_headers)
+        return 0
+
+    if not anon:
+        print("[erro] Nenhum aluno para corrigir.", file=sys.stderr)
+        return 1
+
+    results = []
+    total = len(anon)
+    for i, a in enumerate(anon, start=1):
+        print(f"Corrigindo {a['id']} ({i}/{total})…", file=sys.stderr)
+        g = grade_student(args.model, system_prompt, key, a["answers"], a["id"])
+        if g.error:
+            print(f"  ⚠ erro: {g.error}", file=sys.stderr)
+        results.append(g)
+
+    report = render_report(
+        key, results, id_to_name, model=args.model,
+        generated=datetime.now().strftime("%Y-%m-%d %H:%M"),
+    )
+    out_path = Path(args.out)
+    if out_path.parent != Path(""):
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(report, encoding="utf-8")
+    graded = sum(1 for g in results if not g.error)
+    print(f"\nRelatório escrito em {args.out}", file=sys.stderr)
+    print(f"{graded}/{total} aluno(s) corrigido(s) automaticamente.", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

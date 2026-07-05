@@ -1,0 +1,253 @@
+"""Testes das funções puras do grade.py (sem chamadas de API)."""
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import grade  # noqa: E402
+from grade import (  # noqa: E402
+    Grading,
+    QResult,
+    anonymize,
+    build_messages,
+    compute_total,
+    extract_json,
+    fmt,
+    load_answers,
+    load_key,
+    render_report,
+)
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
+
+
+# --------------------------------------------------------------------------- #
+# load_key: parsing YAML + cálculo dos máximos por questão
+# --------------------------------------------------------------------------- #
+
+def write(tmp_path, name, text):
+    p = tmp_path / name
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def test_load_key_example_weights_map_to_scale():
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    assert key.scale == 10
+    assert [q.max_points for q in key.questions] == [3, 4, 3]
+    assert sum(q.max_points for q in key.questions) == 10
+    assert key.questions[0].n == 1
+    assert "difuso" in key.questions[0].model_answer.lower()
+
+
+def test_load_key_weights_rescaled_when_not_summing_to_scale(tmp_path):
+    p = write(tmp_path, "k.yaml", """
+quiz: T
+grading:
+  scale: 10
+questions:
+  - weight: 1
+    question: a
+    model_answer: a
+  - weight: 1
+    question: b
+    model_answer: b
+""")
+    key = load_key(p)
+    assert [q.max_points for q in key.questions] == [5, 5]
+
+
+def test_load_key_equal_split_when_no_weights(tmp_path):
+    p = write(tmp_path, "k.yaml", """
+quiz: T
+grading:
+  scale: 9
+questions:
+  - {question: a, model_answer: a}
+  - {question: b, model_answer: b}
+  - {question: c, model_answer: c}
+""")
+    key = load_key(p)
+    assert [q.max_points for q in key.questions] == [3, 3, 3]
+
+
+def test_load_key_no_questions_raises(tmp_path):
+    p = write(tmp_path, "k.yaml", "quiz: T\ngrading: {scale: 10}\n")
+    with pytest.raises(ValueError):
+        load_key(p)
+
+
+# --------------------------------------------------------------------------- #
+# load_answers: CSV largo, detecção de id, ignorar Timestamp
+# --------------------------------------------------------------------------- #
+
+def test_load_answers_example():
+    students, headers = load_answers(EXAMPLES / "answers.csv")
+    assert headers == ["Q1", "Q2", "Q3"]
+    assert [s.name for s in students] == ["Ana Silva", "Bruno Costa", "Carla Souza"]
+    assert len(students[0].answers) == 3
+    # Carla deixou Q2 e Q3 em branco
+    assert students[2].answers[1] == ""
+    assert students[2].answers[2] == ""
+
+
+def test_load_answers_ignores_timestamp_and_detects_email(tmp_path):
+    p = write(tmp_path, "a.csv",
+              "Carimbo de data/hora,Email,Q1,Q2\n"
+              "2024-01-01 10:00,ana@x.com,resp1,resp2\n")
+    students, headers = load_answers(p)
+    assert headers == ["Q1", "Q2"]          # Timestamp e Email fora
+    assert students[0].name == "ana@x.com"  # Email vira identificador
+    assert students[0].answers == ["resp1", "resp2"]
+
+
+def test_load_answers_excludes_all_identity_columns_no_name_leak(tmp_path, capsys):
+    # Layout comum de diário: Matrícula + Nome + questões. O Nome NÃO pode
+    # virar "resposta" (vazaria para o modelo) nem deslocar as colunas.
+    p = write(tmp_path, "a.csv",
+              "Matrícula,Nome,Q1,Q2,Q3\n"
+              "123,Ana Silva,r1,r2,r3\n")
+    students, headers = load_answers(p)
+    assert headers == ["Q1", "Q2", "Q3"]           # nem Matrícula nem Nome
+    assert students[0].name == "Ana Silva"         # prefere a coluna de nome p/ exibir
+    assert students[0].answers == ["r1", "r2", "r3"]
+    assert "Ana Silva" not in students[0].answers  # invariante de privacidade
+    assert "123" not in students[0].answers
+    assert "identificar o aluno" in capsys.readouterr().err  # avisa da ambiguidade
+
+
+def test_build_messages_never_contains_student_name(tmp_path):
+    # Garante a invariante ponta-a-ponta: o nome jamais aparece no prompt.
+    p = write(tmp_path, "a.csv", "Matrícula,Nome,Q1\n123,Ana Silva,minha resposta\n")
+    students, _ = load_answers(p)
+    anon, _ = anonymize(students)
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    msgs = build_messages("PERSONA", key, anon[0]["answers"])
+    blob = msgs[0]["content"] + msgs[1]["content"]
+    assert "Ana Silva" not in blob
+    assert "123" not in blob
+
+
+def test_load_answers_explicit_id_column(tmp_path):
+    p = write(tmp_path, "a.csv", "A,B,Matrícula\nx,y,123\n")
+    students, headers = load_answers(p, id_column="Matrícula")
+    assert students[0].name == "123"
+    assert headers == ["A", "B"]
+
+
+def test_load_answers_first_column_when_unknown(tmp_path):
+    p = write(tmp_path, "a.csv", "Pessoa,Q1\nJoão,resp\n")
+    students, headers = load_answers(p)
+    assert students[0].name == "João"
+    assert headers == ["Q1"]
+
+
+# --------------------------------------------------------------------------- #
+# anonymize
+# --------------------------------------------------------------------------- #
+
+def test_anonymize_hides_names_and_maps_back():
+    students, _ = load_answers(EXAMPLES / "answers.csv")
+    anon, id_to_name = anonymize(students)
+    assert [a["id"] for a in anon] == ["S01", "S02", "S03"]
+    assert id_to_name["S01"] == "Ana Silva"
+    # As estruturas anônimas não contêm o nome
+    assert all("name" not in a for a in anon)
+
+
+# --------------------------------------------------------------------------- #
+# compute_total
+# --------------------------------------------------------------------------- #
+
+def test_compute_total_sums_and_caps_at_scale():
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    g = Grading("S01", [
+        QResult(1, 3, 3, ""), QResult(2, 4, 4, ""), QResult(3, 3, 3, ""),
+    ], "", 0, key.scale)
+    assert compute_total(g, key) == 10
+
+    g_over = Grading("S01", [
+        QResult(1, 3, 3, ""), QResult(2, 4, 4, ""), QResult(3, 99, 3, ""),
+    ], "", 0, key.scale)
+    assert compute_total(g_over, key) == 10  # limitado à escala
+
+
+# --------------------------------------------------------------------------- #
+# extract_json: tolerância a cercas / lixo em volta
+# --------------------------------------------------------------------------- #
+
+def test_extract_json_plain():
+    assert extract_json('{"a": 1}') == {"a": 1}
+
+
+def test_extract_json_with_code_fence():
+    assert extract_json('```json\n{"a": 1}\n```') == {"a": 1}
+
+
+def test_extract_json_with_surrounding_text():
+    txt = 'Claro! Aqui está:\n{"questions": [], "overall_observation": "ok"}\nEspero ajudar.'
+    assert extract_json(txt)["overall_observation"] == "ok"
+
+
+def test_extract_json_with_braces_inside_strings_and_prose():
+    # Observação contém chaves soltas E há texto em volta: o parser tolerante
+    # (raw_decode) precisa decodificar o objeto certo sem se confundir.
+    txt = ('Segue a correção:\n'
+           '{"questions": [{"n": 1, "suggested_points": 2, '
+           '"observation": "faltou fechar a chave } no exemplo {sic}"}], '
+           '"overall_observation": "ok"}\n'
+           'Qualquer coisa, avise.')
+    obj = extract_json(txt)
+    assert obj["questions"][0]["suggested_points"] == 2
+    assert "}" in obj["questions"][0]["observation"]
+    assert obj["overall_observation"] == "ok"
+
+
+# --------------------------------------------------------------------------- #
+# build_messages: prompt do sistema + contrato JSON; respostas em branco
+# --------------------------------------------------------------------------- #
+
+def test_build_messages_structure_and_blank_answer():
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    msgs = build_messages("PERSONA", key, ["resp1", "", "resp3"])
+    assert msgs[0]["role"] == "system"
+    assert "PERSONA" in msgs[0]["content"]
+    assert "JSON" in msgs[0]["content"]           # contrato anexado pelo código
+    user = msgs[1]["content"]
+    assert "(máx: 4)" in user                     # máximo da questão 2
+    assert "(em branco)" in user                  # resposta vazia sinalizada
+    assert "resp3" in user
+
+
+# --------------------------------------------------------------------------- #
+# render_report: matriz do Resumo + seções por aluno + falha suave
+# --------------------------------------------------------------------------- #
+
+def test_render_report_summary_matrix_and_per_student():
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    id_to_name = {"S01": "Ana Silva", "S02": "Bruno Costa"}
+    results = [
+        Grading("S01", [
+            QResult(1, 3, 3, "ok1"), QResult(2, 3.5, 4, "ok2"), QResult(3, 3, 3, "ok3"),
+        ], "muito bom", 9.5, 10),
+        Grading("S02", [], "", 0, 10, error="ValueError: JSON incompleto"),
+    ]
+    md = render_report(key, results, id_to_name, model="gpt-4o-mini")
+    # Cabeçalho da matriz tem uma coluna por questão + total
+    assert "| Aluno | Q1 | Q2 | Q3 | Nota sugerida | Observações |" in md
+    # Linha da Ana com total
+    assert "9.5 / 10" in md
+    # Seção individual com o slot de nota final
+    assert "nota final: ____" in md
+    assert "muito bom" in md
+    # Aluno com erro aparece marcado, sem derrubar o relatório
+    assert "erro de leitura" in md
+    assert "não foi possível corrigir" in md
+
+
+def test_fmt_integers_and_fractions():
+    assert fmt(3.0) == "3"
+    assert fmt(3.5) == "3.5"
+    assert fmt(3.333333) == "3.33"

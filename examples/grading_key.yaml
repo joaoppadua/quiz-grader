@@ -1,0 +1,61 @@
+# ============================================================================
+# GABARITO / CHAVE DE CORREÇÃO — preencha um por prova.
+#
+# Como usar:
+#   - Os campos rotulados abaixo são a estrutura fixa; preencha os valores.
+#   - Campos de texto longo usam `|` (bloco): escreva à vontade, pode usar
+#     Markdown. Mantenha a indentação de 4 espaços das linhas do bloco.
+#   - A ordem das questões aqui deve ser a mesma ordem das colunas de resposta
+#     no CSV dos alunos (Q1 = 1ª coluna de resposta, e assim por diante).
+# ============================================================================
+
+quiz: "Direito Constitucional — Semana 3: Controle de Constitucionalidade"
+
+grading:
+  scale: 10                 # nota máxima total da prova
+  language: Portuguese      # idioma das respostas e das suas observações
+  strictness: moderado      # texto livre — ex.: brando | moderado | rigoroso
+  partial_credit: true      # aceitar crédito parcial?
+  blank_answer_score: 0     # quanto vale uma resposta em branco
+  instructions: |           # as "instruções que eu dou a cada prova" — livre
+    Conceda crédito parcial com generosidade quando o raciocínio jurídico
+    estiver correto, mesmo que a conclusão final esteja equivocada.
+    Não penalize por estilo ou concisão desde que o conteúdo esteja certo.
+    Observações concisas, técnicas e dirigidas a mim (professor).
+
+questions:
+  - weight: 3               # opcional; se todos forem omitidos, divide igualmente
+    question: |
+      Diferencie o controle de constitucionalidade difuso do concentrado quanto
+      à competência e aos efeitos da decisão.
+    model_answer: |
+      Difuso: exercido por qualquer juiz ou tribunal, no caso concreto
+      (incidenter tantum); efeitos, em regra, inter partes e ex tunc.
+      Concentrado: exercido pelo STF (ou TJ, no plano estadual) em ação própria;
+      efeitos, em regra, erga omnes e vinculantes.
+    notes: |
+      Erro comum: trocar os efeitos ou dizer que o difuso é do STF.
+
+  - weight: 4
+    question: |
+      O que é a cláusula de reserva de plenário (art. 97 da CF) e qual sua
+      relação com a Súmula Vinculante 10 do STF?
+    model_answer: |
+      Reserva de plenário: a inconstitucionalidade de lei só pode ser declarada
+      pela maioria absoluta do plenário ou do órgão especial do tribunal.
+      SV 10: viola a cláusula a decisão de órgão fracionário que afasta a
+      incidência de lei, ainda que não declare expressamente sua
+      inconstitucionalidade.
+    notes: |
+      Procurar a conexão entre o art. 97 e a SV 10; boa resposta cita ambos.
+
+  - weight: 3
+    question: |
+      É cabível ADPF contra ato normativo municipal anterior à Constituição?
+      Justifique.
+    model_answer: |
+      Sim. A ADPF admite o controle de atos municipais e de direito
+      pré-constitucional, hipóteses não alcançadas pela ADI (subsidiariedade).
+    notes: |
+      Ponto central: subsidiariedade e o alcance da ADPF sobre normas
+      municipais e pré-constitucionais.

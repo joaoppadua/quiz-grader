@@ -1,0 +1,18 @@
+# Segredos
+.env
+
+# Claude Code (configurações locais de sessão)
+.claude/settings.local.json
+
+# Ambientes virtuais
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Relatórios gerados
+report.md
+*.report.md

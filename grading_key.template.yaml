@@ -1,0 +1,52 @@
+# ============================================================================
+# GABARITO / CHAVE DE CORREÇÃO — TEMPLATE
+#
+# Copie este arquivo para cada prova e preencha os campos entre < >:
+#   cp grading_key.template.yaml prova-2026-01.yaml
+#   python grade.py --key prova-2026-01.yaml --answers respostas.csv --model gpt-4o-mini
+#
+# Regras de preenchimento:
+#   - Campos de texto longo usam `|` (bloco): escreva à vontade, pode usar
+#     Markdown. Mantenha a indentação (4 espaços) das linhas dentro do bloco.
+#   - A ORDEM das questões aqui = a ordem das colunas de resposta no CSV
+#     (Q1 = 1ª coluna de resposta, Q2 = 2ª, e assim por diante).
+#   - Duplique ou apague blocos em `questions:` conforme o nº de questões.
+#   - `notes:` é opcional — apague o bloco se não for usar.
+# ============================================================================
+
+quiz: "<título da prova>"
+
+grading:
+  scale: 10                 # nota máxima total da prova
+  language: Portuguese      # idioma das respostas e das suas observações
+  strictness: brando        # texto livre — ex.: brando | moderado | rigoroso
+  partial_credit: true      # aceitar crédito parcial?
+  blank_answer_score: 0     # quanto vale uma resposta em branco
+  instructions: |           # instruções livres para ESTA prova (o "a cada vez")
+    <Suas instruções de correção aqui: o que valorizar, como conceder crédito
+    parcial, o tom das observações, o que ignorar etc.>
+
+questions:
+  - weight:                 # opcional; se omitir em TODAS, a nota divide igual
+    question: |
+      <enunciado da questão 1, como o aluno viu>
+    model_answer: |
+      <resposta esperada / pontos da rubrica>
+    notes: |
+      <erros comuns, o que procurar — opcional>
+
+  - weight:
+    question: |
+      <enunciado da questão 2>
+    model_answer: |
+      <resposta esperada / pontos da rubrica>
+    notes: |
+      <erros comuns, o que procurar — opcional>
+
+  - weight:
+    question: |
+      <enunciado da questão 3>
+    model_answer: |
+      <resposta esperada / pontos da rubrica>
+    notes: |
+      <erros comuns, o que procurar — opcional>
