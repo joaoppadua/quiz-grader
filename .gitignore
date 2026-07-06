@@ -7,6 +7,7 @@
 # Ambientes virtuais
 .venv/
 venv/
+.pixi/          # ambiente local do pixi (o pixi.lock, sim, deve ser versionado)
 
 # Python
 __pycache__/

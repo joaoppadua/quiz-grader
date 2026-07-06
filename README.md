@@ -14,21 +14,48 @@ qualquer prova discursiva.
 
 ## Instalação
 
+Escolha **um** dos três caminhos abaixo. Todos exigem Python **3.9+** e instalam
+o mesmo conjunto de dependências de runtime.
+
+### venv + pip
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Copie `.env.example` para `.env` e preencha **apenas a chave do provedor que você usa**:
+### conda / mamba
+
+```bash
+# cria o ambiente (as deps PyPI vêm do requirements.txt) e o ativa
+conda env create -f environment.yml   # ou: mamba env create -f environment.yml
+conda activate quiz-grader            # ou: mamba activate quiz-grader
+```
+
+### pixi
+
+```bash
+# instala tudo (conda + PyPI) a partir do pixi.toml, num ambiente isolado do projeto
+pixi install
+```
+
+---
+
+Feito **qualquer** um dos caminhos, copie o `.env` e preencha **apenas a chave do
+provedor que você usa**:
 
 ```bash
 cp .env.example .env
-# edite .env: OPENAI_API_KEY=... (ou GEMINI_API_KEY, ANTHROPIC_API_KEY)
+# edite .env: GEMINI_API_KEY=... (ou OPENAI_API_KEY, ANTHROPIC_API_KEY)
 ```
 
-Para modelos locais com [Ollama](https://ollama.com), nenhuma chave é
-necessária — nada sai da sua máquina.
+> **Rodar.** Com o ambiente **ativado** (venv, conda ou mamba), os comandos são
+> idênticos — ex.: `python grade.py --key examples/grading_key.yaml --answers
+> examples/answers.csv`. No **pixi** não precisa ativar nada: prefixe com
+> `pixi run` (ex.: `pixi run grade -- --key examples/grading_key.yaml --answers
+> examples/answers.csv`). Para modelos locais via [Ollama](https://ollama.com),
+> nenhuma chave é necessária — nada sai da sua máquina.
 
 ---
 
@@ -157,9 +184,13 @@ mesmo comando, trocando o `--model`.
 
 ## Testes
 
-```bash
-python -m pytest tests/ -q
-```
+Os testes usam **pytest** (ferramenta de desenvolvimento — fora do runtime, por
+isso não está no `requirements.txt`).
+
+- **conda / mamba** e **pixi** já trazem o pytest no ambiente:
+  - conda/mamba (ambiente ativo): `pytest tests/ -q`
+  - pixi: `pixi run test`
+- **venv + pip**: instale antes — `pip install pytest && pytest tests/ -q`
 
 Cobrem as funções puras (leitura do gabarito e do CSV, anonimização, soma da
 nota, montagem do prompt e geração do relatório) — sem gastar tokens.

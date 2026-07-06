@@ -1,0 +1,26 @@
+[workspace]
+name = "quiz-grader"
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "osx-64", "linux-64"]
+
+# [dependencies] = pacotes conda (canal conda-forge). O interpretador Python vem
+# daqui; faixa-alvo do projeto: 3.9 a 3.13.
+[dependencies]
+python = ">=3.9,<3.14"
+# pytest é dependência de teste/dev (necessária para `pixi run test`), por isso
+# fica fora do requirements.txt, que lista só o runtime.
+pytest = "*"
+
+# [pypi-dependencies] = pacotes do PyPI (resolvidos pelo uv, embutido no pixi).
+# Espelham o requirements.txt (a fonte única das versões de runtime); o pixi não
+# aceita "-r requirements.txt", então as versões são replicadas aqui.
+[pypi-dependencies]
+litellm = ">=1.40"
+python-dotenv = ">=1.0"
+pyyaml = ">=6.0"
+
+# [tasks] — forma simples (string) basta aqui. Use '--' na CLI para repassar
+# flags extras ao comando (ex.: pixi run grade -- --key ... --answers ...).
+[tasks]
+test = "pytest tests/ -q"
+grade = "python grade.py"
