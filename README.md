@@ -119,9 +119,13 @@ Ana Silva,"resposta 1...","resposta 2...","resposta 3..."
 ```
 
 - A coluna de identificação é detectada automaticamente (`Nome`, `Email`,
-  `Aluno`, `Matrícula`…) ou informe com `--id-column "Nome"`.
-- Colunas de controle de formulários (ex.: `Carimbo de data/hora`) são ignoradas.
-- Exportações do Google Forms funcionam direto: uma coluna por pergunta.
+  `Username`, `Aluno`, `Matrícula`…) ou informe com `--id-column "Nome"`.
+- Colunas de controle de formulários são ignoradas: `Carimbo de data/hora`/
+  `Timestamp` e a nota total do quiz (`Total score`/`Pontuação`).
+- Exportações de **quiz do Google Forms** funcionam direto, mesmo quando trazem
+  três colunas por pergunta (a resposta e mais `[Score]`/`[Feedback]` —
+  ou `[Pontuação]`/`[Comentários]`): as colunas de nota e feedback são
+  descartadas e só a resposta é enviada ao modelo. Confira com `--dry-run`.
 
 ---
 

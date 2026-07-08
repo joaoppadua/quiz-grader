@@ -145,6 +145,71 @@ def test_load_answers_first_column_when_unknown(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
+# load_answers: exportação de *quiz* do Google Forms (formato real de produção)
+# Layout: Timestamp, Username(e-mail), Total score, e TRÊS colunas por questão
+# (a resposta, "<pergunta> [Score]" e "<pergunta> [Feedback]").
+# --------------------------------------------------------------------------- #
+
+def _forms_quiz_csv(tmp_path):
+    import csv as _csv
+    p = tmp_path / "forms.csv"
+    with open(p, "w", newline="", encoding="utf-8") as f:
+        w = _csv.writer(f)
+        w.writerow([
+            "Timestamp", "Username", "Total score",
+            "Questão 1. Tese de defesa?",
+            "Questão 1. Tese de defesa? [Score]",
+            "Questão 1. Tese de defesa? [Feedback]",
+            "Questão 2. Confirmar ou reformar?",
+            "Questão 2. Confirmar ou reformar? [Score]",
+            "Questão 2. Confirmar ou reformar? [Feedback]",
+        ])
+        w.writerow([
+            "2026/06/30 10:58:23 AM GMT-3", "ana@id.uff.br", "0.00 / 100",
+            "Resposta da Ana à Q1", "-- / 50", "",
+            "Resposta da Ana à Q2", "-- / 50", "",
+        ])
+    return p
+
+
+def test_load_answers_google_forms_quiz_export(tmp_path):
+    students, headers = load_answers(_forms_quiz_csv(tmp_path))
+    # Só as DUAS colunas de resposta reais são respostas — nada de Timestamp,
+    # Username, Total score nem as colunas [Score]/[Feedback] de cada questão.
+    assert headers == [
+        "Questão 1. Tese de defesa?",
+        "Questão 2. Confirmar ou reformar?",
+    ]
+    assert len(students) == 1
+    assert students[0].answers == ["Resposta da Ana à Q1", "Resposta da Ana à Q2"]
+    # Username (e-mail) vira o identificador — só local, nunca uma resposta.
+    assert students[0].name == "ana@id.uff.br"
+
+
+def test_load_answers_forms_quiz_never_leaks_email_or_scores(tmp_path):
+    # Invariante de privacidade sobre o formato real de produção.
+    students, headers = load_answers(_forms_quiz_csv(tmp_path))
+    assert "ana@id.uff.br" not in students[0].answers      # e-mail fora
+    assert "0.00 / 100" not in students[0].answers          # Total score fora
+    assert "-- / 50" not in students[0].answers             # [Score] fora
+    assert not any(h.endswith("[Score]") for h in headers)
+    assert not any(h.endswith("[Feedback]") for h in headers)
+
+
+def test_load_answers_drops_per_question_score_feedback_pt(tmp_path):
+    # Variante em português do Forms: total "Pontuação" e sufixos por questão
+    # "[Pontuação]"/"[Comentários]". Com coluna Nome, ela é o identificador.
+    p = write(tmp_path, "pt.csv",
+              "Carimbo de data/hora,Nome,Pontuação,"
+              "Q1,Q1 [Pontuação],Q1 [Comentários]\n"
+              "2026-01-01 10:00,Ana Silva,3 / 10,resp1,3,muito bom\n")
+    students, headers = load_answers(p)
+    assert headers == ["Q1"]
+    assert students[0].name == "Ana Silva"
+    assert students[0].answers == ["resp1"]
+
+
+# --------------------------------------------------------------------------- #
 # anonymize
 # --------------------------------------------------------------------------- #
 

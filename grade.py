@@ -83,12 +83,38 @@ class Grading:
 
 # Colunas que nunca são resposta (exportações de formulários costumam incluí-las).
 # Mantido enxuto para não descartar por engano uma coluna de questão legítima.
-IGNORED_COLUMNS = {"timestamp", "carimbo de data/hora"}
+# "total score"/"pontuação" é a nota total que os quizzes do Google Forms exportam.
+IGNORED_COLUMNS = {
+    "timestamp", "carimbo de data/hora",
+    "total score", "score", "pontuação", "pontuacao",
+}
+# Sufixos das colunas POR QUESTÃO que os quizzes do Google Forms acrescentam a
+# cada pergunta (uma de nota, uma de feedback) — nunca são respostas do aluno.
+# O cabeçalho normalizado da coluna termina exatamente com um destes.
+PER_QUESTION_SUFFIXES = (
+    "[score]", "[feedback]", "[pontuação]", "[pontuacao]",
+    "[comentários]", "[comentarios]",
+)
 # Nomes prováveis da coluna que identifica o aluno, em ordem de preferência para
-# EXIBIÇÃO (prefere um nome legível a um número de matrícula). Todas elas são
-# excluídas das respostas enviadas ao modelo — ver load_answers.
-ID_COLUMN_PRIORITY = ["nome", "name", "aluno", "email", "e-mail", "matrícula", "matricula", "id"]
+# EXIBIÇÃO (prefere um nome legível a um login/matrícula). Todas elas são
+# excluídas das respostas enviadas ao modelo — ver load_answers. "username" é o
+# login (em geral o e-mail) que os quizzes do Google Forms exportam.
+ID_COLUMN_PRIORITY = [
+    "nome", "name", "aluno", "email", "e-mail",
+    "username", "nome de usuário", "nome de usuario", "usuário", "usuario",
+    "matrícula", "matricula", "id",
+]
 ID_COLUMN_NAMES = set(ID_COLUMN_PRIORITY)
+
+
+def _is_answer_column(i: int, norm_header: str, id_idx: int) -> bool:
+    """True se a coluna i deve ser tratada como uma resposta do aluno."""
+    return (
+        i != id_idx
+        and norm_header not in IGNORED_COLUMNS
+        and norm_header not in ID_COLUMN_NAMES
+        and not norm_header.endswith(PER_QUESTION_SUFFIXES)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -192,10 +218,7 @@ def load_answers(path, id_column=None):
               f"({[header[i] for i in id_like]}). Usando '{header[id_idx]}' como "
               f"identificador; as demais NÃO serão enviadas como resposta "
               f"(use --id-column para escolher outra).", file=sys.stderr)
-    answer_idx = [
-        i for i, h in enumerate(norm)
-        if i != id_idx and h not in IGNORED_COLUMNS and h not in ID_COLUMN_NAMES
-    ]
+    answer_idx = [i for i, h in enumerate(norm) if _is_answer_column(i, h, id_idx)]
 
     students = []
     for r in rows[1:]:
