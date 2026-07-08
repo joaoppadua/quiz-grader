@@ -316,3 +316,60 @@ def test_fmt_integers_and_fractions():
     assert fmt(3.0) == "3"
     assert fmt(3.5) == "3.5"
     assert fmt(3.333333) == "3.33"
+
+
+# --------------------------------------------------------------------------- #
+# Chamada ao modelo: fallback de temperatura para modelos que só aceitam o padrão
+# (ex.: modelos de "reasoning" da OpenAI, como gpt-5.5).
+# --------------------------------------------------------------------------- #
+
+class _FakeLLM:
+    """Fake do módulo litellm: registra as chamadas e simula (ou não) a recusa
+    da temperatura customizada."""
+    def __init__(self, reject_temperature=False):
+        self.reject_temperature = reject_temperature
+        self.calls = []
+
+    def completion(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.reject_temperature and "temperature" in kwargs:
+            raise Exception(
+                "litellm.BadRequestError: OpenAIException - Unsupported value: "
+                "'temperature' does not support 0.2 with this model. Only the "
+                "default (1) value is supported.")
+        return "RESP"
+
+
+def test_is_temperature_unsupported_detects_openai_message():
+    err = Exception("Unsupported value: 'temperature' does not support 0.2 with "
+                    "this model. Only the default (1) value is supported.")
+    assert grade._is_temperature_unsupported(err) is True
+
+
+def test_is_temperature_unsupported_ignores_unrelated_errors():
+    assert grade._is_temperature_unsupported(Exception("RateLimitError: 429")) is False
+
+
+def test_complete_sends_temperature_by_default():
+    llm = _FakeLLM()
+    resp = grade._complete(llm, "gpt-5.4", [{"role": "user", "content": "x"}])
+    assert resp == "RESP"
+    assert len(llm.calls) == 1
+    assert llm.calls[0]["temperature"] == 0.2
+
+
+def test_complete_retries_without_temperature_when_rejected():
+    llm = _FakeLLM(reject_temperature=True)
+    resp = grade._complete(llm, "gpt-5.5", [{"role": "user", "content": "x"}])
+    assert resp == "RESP"                      # sucesso na 2ª tentativa
+    assert len(llm.calls) == 2
+    assert "temperature" in llm.calls[0]       # 1ª: com temperatura
+    assert "temperature" not in llm.calls[1]   # 2ª: usa o padrão do modelo
+
+
+def test_complete_reraises_non_temperature_errors():
+    class Boom:
+        def completion(self, **kwargs):
+            raise Exception("RateLimitError: 429 quota")
+    with pytest.raises(Exception, match="429"):
+        grade._complete(Boom(), "gpt-5.4", [])

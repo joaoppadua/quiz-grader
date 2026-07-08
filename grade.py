@@ -6,7 +6,7 @@ sistema (Markdown), e escreve UM relatório em Markdown com notas sugeridas e
 observações, para o professor dar a palavra final.
 
 Model-agnostic via LiteLLM: escolha o modelo com --model
-(ex.: gemini/gemini-3.5-flash, gpt-5.4, ollama/llama3.1, claude-sonnet-5).
+(ex.: gemini/gemini-3.5-flash, gpt-5.5, ollama/llama3.1, claude-sonnet-5).
 
 Privacidade: os nomes dos alunos NÃO são enviados à API. Cada aluno recebe um
 id interno (S01, S02...) usado nas chamadas; os nomes são reanexados apenas
@@ -14,7 +14,7 @@ localmente, na hora de escrever o relatório.
 
 Uso:
     python grade.py --key examples/grading_key.yaml \\
-                    --answers examples/answers.csv --model gpt-5.4
+                    --answers examples/answers.csv --model gpt-5.5
     python grade.py --key ... --answers ... --dry-run   # sem chamar a API
 """
 from __future__ import annotations
@@ -360,6 +360,28 @@ def _grading_from_data(data: dict, key: Key, student_id: str) -> Grading:
     return g
 
 
+def _is_temperature_unsupported(err) -> bool:
+    """True se o erro indica que o modelo não aceita temperatura customizada
+    (alguns modelos de 'reasoning', como gpt-5.5, só permitem o padrão)."""
+    m = str(err).lower()
+    return "temperature" in m and (
+        "does not support" in m or "unsupported" in m or "only the default" in m
+    )
+
+
+def _complete(litellm, model, messages):
+    """Chama o modelo com temperatura baixa (0.2) por determinismo; se o modelo
+    recusar a temperatura customizada, refaz a chamada sem enviá-la, deixando o
+    modelo usar sua temperatura padrão."""
+    kwargs = dict(model=model, messages=messages, num_retries=3)
+    try:
+        return litellm.completion(temperature=0.2, **kwargs)
+    except Exception as e:  # noqa: BLE001
+        if _is_temperature_unsupported(e):
+            return litellm.completion(**kwargs)
+        raise
+
+
 def grade_student(model, system_prompt, key, answers, student_id="?") -> Grading:
     """Chama o LLM para um aluno e devolve o Grading. Falha suave: nunca levanta."""
     import litellm  # import tardio: --dry-run e os testes não precisam do litellm
@@ -368,9 +390,7 @@ def grade_student(model, system_prompt, key, answers, student_id="?") -> Grading
     last_err = None
     for _ in range(2):  # uma nova tentativa em caso de resposta não-parseável
         try:
-            resp = litellm.completion(
-                model=model, messages=messages, temperature=0.2, num_retries=3,
-            )
+            resp = _complete(litellm, model, messages)
             content = resp.choices[0].message.content or ""
             return _grading_from_data(extract_json(content), key, student_id)
         except Exception as e:  # noqa: BLE001 — falha suave por aluno
@@ -462,7 +482,7 @@ def main(argv=None) -> int:
     ap.add_argument("--key", required=True, help="Gabarito YAML.")
     ap.add_argument("--answers", required=True, help="CSV largo com as respostas.")
     ap.add_argument("--model", default=os.environ.get("QUIZ_GRADER_MODEL", "gemini/gemini-3.5-flash"),
-                    help="String de modelo do LiteLLM (ex.: gemini/gemini-3.5-flash, gpt-5.4).")
+                    help="String de modelo do LiteLLM (ex.: gemini/gemini-3.5-flash, gpt-5.5).")
     ap.add_argument("--system-prompt", dest="system_prompt", default="system_prompt.md")
     ap.add_argument("--out", default="report.md")
     ap.add_argument("--id-column", dest="id_column", default=None,

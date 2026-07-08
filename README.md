@@ -168,12 +168,20 @@ a turma); abaixo, a análise por aluno com espaço para a `nota final: ____`.
 | Provedor | `--model` | Chave no `.env` |
 |---|---|---|
 | Google Gemini **(padrão)** | `gemini/gemini-3.5-flash` | `GEMINI_API_KEY` |
-| OpenAI (ChatGPT) | `gpt-5.4` | `OPENAI_API_KEY` |
+| OpenAI (ChatGPT) | `gpt-5.5` | `OPENAI_API_KEY` |
 | Anthropic (Claude) | `claude-sonnet-5` | `ANTHROPIC_API_KEY` |
 | Local (Ollama) | `ollama/llama3.1` | — (nada sai da máquina) |
 
 > Dica: comece com `--limit 2` em um modelo barato para calibrar as instruções
 > do gabarito e o tom das observações antes de rodar a turma inteira.
+>
+> Modelos de *reasoning* (ex.: `gpt-5.5`) que só aceitam a temperatura padrão são
+> detectados automaticamente — o corretor refaz a chamada sem a temperatura
+> customizada, sem configuração extra.
+
+A escolha do modelo **muda as notas**: em provas discursivas, modelos diferentes
+tendem a ser mais ou menos generosos (ver `tests/model-comparison/`). Escolha um
+modelo e mantenha-o para uma mesma turma, por justiça entre os alunos.
 
 ---
 
