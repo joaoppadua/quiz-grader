@@ -151,3 +151,29 @@ def test_finalize_cli_refuses_with_list(tmp_path, monkeypatch, capsys):
 def test_finalize_cli_missing_state(tmp_path, capsys):
     assert grade.main(["finalize", str(tmp_path / "nada")]) == 1
     assert "Nenhuma rodada encontrada" in capsys.readouterr().err
+
+
+def test_interrupt_saves_progress_and_hints_out_dir(tmp_path, monkeypatch, capsys):
+    base = make_fake([])
+
+    def fake(model, system_prompt, key, answers, student_id="?"):
+        if student_id == "S02":
+            raise KeyboardInterrupt
+        return base(model, system_prompt, key, answers, student_id)
+
+    monkeypatch.setattr(grade, "grade_student", fake)
+    out_dir = tmp_path / "r"
+    assert grade.main(run_args(out_dir)) == 130
+    st = load(out_dir)
+    assert set(st["gradings"]["S01"]) == {M_A, M_B}
+    assert "S02" not in st["gradings"]
+    err = capsys.readouterr().err
+    assert "--out-dir" in err and str(out_dir) in err
+
+
+def test_failed_gradings_hint_has_out_dir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(grade, "grade_student", make_fake([], errored={("S01", M_B)}))
+    out_dir = tmp_path / "r"
+    assert grade.main(run_args(out_dir)) == 0
+    err = capsys.readouterr().err
+    assert "--out-dir" in err and str(out_dir) in err

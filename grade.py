@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -690,6 +691,23 @@ def _print_summary(state, run_dir) -> None:
     print(f"\nPróximo passo: python grade.py review {run_dir}")
 
 
+def _resume_command(args, models, run_dir) -> str:
+    """Comando concreto para retomar a rodada (com --out-dir explícito: o padrão
+    inclui a data de hoje e apontaria para outro diretório amanhã)."""
+    parts = ["python grade.py run", "--key", args.key, "--answers", args.answers]
+    if args.roster:
+        parts += ["--roster", args.roster]
+    parts += ["--models", *models]
+    if args.system_prompt != "system_prompt.md":
+        parts += ["--system-prompt", args.system_prompt]
+    if args.id_column:
+        parts += ["--id-column", args.id_column]
+    if args.limit:
+        parts += ["--limit", str(args.limit)]
+    parts += ["--out-dir", str(run_dir)]
+    return " ".join(shlex.quote(p) if i else p for i, p in enumerate(parts))
+
+
 def cmd_run(args) -> int:
     if args.model and args.models:
         print("[erro] Use --model (um modelo) ou --models (dois modelos), não os dois.",
@@ -808,8 +826,8 @@ def cmd_run(args) -> int:
             runstate.save_state(run_dir, state)
     except KeyboardInterrupt:
         ex.shutdown(wait=False, cancel_futures=True)
-        print(f"\nInterrompido. O progresso foi salvo; para retomar, rode o mesmo comando "
-              f"(rodada em {run_dir}).", file=sys.stderr)
+        print(f"\nInterrompido. O progresso foi salvo; para retomar, rode:\n"
+              f"  {_resume_command(args, models, run_dir)}", file=sys.stderr)
         return 130
     ex.shutdown(wait=True)
 
@@ -817,8 +835,8 @@ def cmd_run(args) -> int:
     runstate.save_state(run_dir, state)
     left = runstate.pending_gradings(state)
     if left:
-        print(f"[aviso] {len(left)} correção(ões) com erro; rode o mesmo comando para repetir.",
-              file=sys.stderr)
+        print(f"[aviso] {len(left)} correção(ões) com erro; para repetir, rode:\n"
+              f"  {_resume_command(args, models, run_dir)}", file=sys.stderr)
     _print_summary(state, run_dir)
     return 0
 
