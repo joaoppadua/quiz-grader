@@ -17,3 +17,6 @@ __pycache__/
 # Relatórios gerados
 report.md
 *.report.md
+
+# Superpowers (área de trabalho local de execução de planos)
+.superpowers/
