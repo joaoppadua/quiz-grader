@@ -413,6 +413,38 @@ def test_complete_reraises_non_temperature_errors():
         grade._complete(Boom(), "gpt-5.4", [])
 
 
+def test_temperature_fallback_warns_once_per_model(monkeypatch, capsys):
+    monkeypatch.setattr(grade, "_TEMP_FALLBACK_WARNED", set())
+    llm = _FakeLLM(reject_temperature=True)
+    for _ in range(3):
+        grade._complete(llm, "openai/gpt-x", [])
+    grade._complete(llm, "gemini/gem-y", [])
+    err = capsys.readouterr().err
+    assert err.count("[aviso]") == 2
+    assert err.count("openai/gpt-x") == 1 and "gemini/gem-y" in err
+    assert "temperatura" in err
+
+
+def test_no_temperature_warning_when_accepted(monkeypatch, capsys):
+    monkeypatch.setattr(grade, "_TEMP_FALLBACK_WARNED", set())
+    grade._complete(_FakeLLM(), "openai/gpt-x", [])
+    assert "[aviso]" not in capsys.readouterr().err
+
+
+def test_grade_student_silences_litellm_banner(monkeypatch):
+    """O litellm imprime "Give Feedback / Get Help" em todo erro, mesmo os recuperados."""
+    import types
+    fake = types.ModuleType("litellm")
+    fake.suppress_debug_info = False
+    msg = types.SimpleNamespace(content="")
+    fake.completion = lambda **kw: types.SimpleNamespace(
+        choices=[types.SimpleNamespace(message=msg)])
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    key = grade.load_key(str(EXAMPLES / "grading_key.yaml"))
+    grade.grade_student("fake/m", "prompt", key, ["a"] * len(key.questions), "S01")
+    assert fake.suppress_debug_info is True
+
+
 def test_load_roster_semicolon_and_accents(tmp_path):
     p = tmp_path / "roster.csv"
     p.write_text("Matrícula;Nome Completo;E-mail\n123;Ana Sá;ANA@X.BR \n", encoding="utf-8")
