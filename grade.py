@@ -29,6 +29,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -454,7 +455,11 @@ def _grading_from_data(data: dict, key: Key, student_id: str) -> Grading:
         else:
             raw = item.get("suggested_points")
             try:
+                if isinstance(raw, bool):
+                    raise ValueError
                 pts = float(raw)
+                if not math.isfinite(pts):
+                    raise ValueError
             except (TypeError, ValueError):
                 pts = 0.0
                 error = f"pontuação ilegível: {raw}"

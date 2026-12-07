@@ -262,6 +262,15 @@ def test_grading_from_data_unreadable_points_is_error():
     assert g3.questions[0].error is None and g3.questions[0].suggested_points == 1.5
 
 
+@pytest.mark.parametrize("raw", [float("nan"), float("inf"), float("-inf"), "NaN", "Infinity", True, False])
+def test_grading_from_data_non_finite_or_bool_points_is_error(raw):
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    g = _grading_from_data({"questions": [{"n": 1, "suggested_points": raw}]}, key, "S01")
+    assert g.questions[0].error == f"pontuação ilegível: {raw}"
+    assert g.questions[0].suggested_points == 0.0
+    assert g.total == 0
+
+
 def test_compute_total_ignores_error_results():
     key = load_key(EXAMPLES / "grading_key.yaml")
     g = Grading("S01", [QResult(1, 3, 3, "", "x"), QResult(2, 4, 4, "")], "", 0, key.scale)
