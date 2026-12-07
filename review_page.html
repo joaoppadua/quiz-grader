@@ -310,7 +310,7 @@ function buildCard(item, question) {
   const card = el("article", { class: "card", id: `card-${id}`, "aria-labelledby": `h-${id}` });
 
   const entry = { item, question, card, score, note, status, state, lastSent: undefined };
-  const use = (pts) => () => { score.value = fmt(pts); save(entry); };
+  const use = (pts) => () => { score.value = fmt(pts); save(entry, pts); };
 
   card.append(
     el("div", { class: "card-head" },
@@ -377,7 +377,15 @@ function paintState(entry, message, kind) {
 
 const payloadKey = (points, note) => JSON.stringify([points, (note || "").trim()]);
 
-async function save(entry) {
+// Texto exibido (arredondado a 2 casas) → valor exato da média ou de um modelo.
+function exactValue(item, raw) {
+  for (const v of [item.mean, item.a.points, item.b.points]) {
+    if (v !== null && raw === fmt(v)) return v;
+  }
+  return parseLocal(raw);
+}
+
+async function save(entry, exact) {
   const { item, score, note } = entry;
   const isAudit = item.reason === "audit";
   const raw = score.value.trim();
@@ -389,7 +397,7 @@ async function save(entry) {
       points = item.mean;
     }
   } else {
-    points = parseLocal(raw);
+    points = exact !== undefined && raw === fmt(exact) ? exact : exactValue(item, raw);
     if (Number.isNaN(points)) {
       score.classList.add("invalid");
       paintState(entry, `erro: nota inválida “${raw}” (use um número, ex.: 7,5)`, "error");

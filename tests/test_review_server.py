@@ -235,3 +235,16 @@ def test_post_from_other_origin_rejected(run_dir, server):
         urllib.request.urlopen(req)
     assert exc.value.code == 403
     assert runstate.load_state(run_dir) == before
+
+
+def test_negative_content_length_rejected(run_dir, server):
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+    conn.putrequest("POST", "/api/ruling")
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Content-Length", "-1")
+    conn.endheaders()
+    resp = conn.getresponse()
+    assert resp.status == 400 and json.loads(resp.read().decode("utf-8"))["erro"]
+    conn.close()
