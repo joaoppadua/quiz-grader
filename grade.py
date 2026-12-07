@@ -853,6 +853,9 @@ def cmd_run(args) -> int:
                     print(f"  ⚠ erro ({m}): {g.error}", file=sys.stderr)
                 runstate.record_grading(state, sid, m, g)
                 recorded += 1
+            # Lista de revisão sempre atual no disco: a página aberta durante a correção
+            # não precisa regravar o estado (o que poderia sobrescrever esta gravação).
+            runstate.refresh_review_items(state)
             runstate.save_state_preserving_rulings(run_dir, state)
     except KeyboardInterrupt:
         ex.shutdown(wait=False, cancel_futures=True)
