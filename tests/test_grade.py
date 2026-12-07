@@ -17,6 +17,8 @@ from grade import (  # noqa: E402
     extract_json,
     fmt,
     load_answers,
+    load_roster,
+    resolve_identities,
     load_key,
     render_report,
 )
@@ -400,3 +402,52 @@ def test_complete_reraises_non_temperature_errors():
             raise Exception("RateLimitError: 429 quota")
     with pytest.raises(Exception, match="429"):
         grade._complete(Boom(), "gpt-5.4", [])
+
+
+def test_load_roster_semicolon_and_accents(tmp_path):
+    p = tmp_path / "roster.csv"
+    p.write_text("Matrícula;Nome Completo;E-mail\n123;Ana Sá;ANA@X.BR \n", encoding="utf-8")
+    assert load_roster(p) == {"ana@x.br": {"name": "Ana Sá", "matricula": "123"}}
+
+
+def test_load_roster_requires_email_and_name(tmp_path):
+    p = tmp_path / "roster.csv"
+    p.write_text("Nome,Turma\nAna,A\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="e-mail"):
+        load_roster(p)
+    p.write_text("Email,Turma\nana@x.br,A\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="nome"):
+        load_roster(p)
+
+
+def test_resolve_identities_from_roster(tmp_path):
+    students, _ = load_answers(_forms_quiz_csv(tmp_path))
+    roster = {"ana@id.uff.br": {"name": "Ana Souza", "matricula": "42"}}
+    assert resolve_identities(students, roster) == [
+        {"name": "Ana Souza", "email": "ana@id.uff.br", "matricula": "42"}]
+
+
+def test_resolve_identities_unmatched_raises(tmp_path):
+    students, _ = load_answers(_forms_quiz_csv(tmp_path))
+    with pytest.raises(ValueError, match="ana@id.uff.br"):
+        resolve_identities(students, {"outro@x.br": {"name": "O", "matricula": ""}})
+
+
+def test_resolve_identities_duplicate_email_raises():
+    s = [grade.Student("a", [], {"username": "Ana@X.br"}),
+         grade.Student("b", [], {"username": "ana@x.br"})]
+    roster = {"ana@x.br": {"name": "Ana", "matricula": ""}}
+    with pytest.raises(ValueError, match="ana@x.br"):
+        resolve_identities(s, roster)
+
+
+def test_resolve_identities_no_name_no_email_mentions_row():
+    s = [grade.Student("a", [], {"nome": "Ana"}), grade.Student("(sem nome)", [], {})]
+    with pytest.raises(ValueError, match="linha 2"):
+        resolve_identities(s, None)
+
+
+def test_resolve_identities_name_column_needs_no_roster():
+    students, _ = load_answers(Path(__file__).resolve().parent.parent / "examples" / "answers.csv")
+    ids = resolve_identities(students, None)
+    assert ids[0]["name"] == "Ana Silva" and ids[0]["email"] == ""

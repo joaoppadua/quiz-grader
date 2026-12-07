@@ -25,7 +25,7 @@ import json
 import os
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -61,6 +61,8 @@ class Key:
 class Student:
     name: str
     answers: list[str]
+    # cabeçalho normalizado → valor, para toda coluna que identifica o aluno
+    fields: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -105,7 +107,11 @@ ID_COLUMN_PRIORITY = [
     "username", "nome de usuário", "nome de usuario", "usuário", "usuario",
     "matrícula", "matricula", "id",
 ]
-ID_COLUMN_NAMES = set(ID_COLUMN_PRIORITY)
+ID_COLUMN_NAMES = set(ID_COLUMN_PRIORITY) | {"nome completo", "endereço de e-mail"}
+
+NAME_COLUMNS = ["nome", "nome completo", "name", "aluno"]
+EMAIL_COLUMNS = ["email", "e-mail", "endereço de e-mail", "username"]
+MATRICULA_COLUMNS = ["matrícula", "matricula"]
 
 
 def _is_answer_column(i: int, norm_header: str, id_idx: int) -> bool:
@@ -227,9 +233,92 @@ def load_answers(path, id_column=None):
             continue  # pula linhas totalmente vazias
         name = (r[id_idx].strip() if id_idx < len(r) else "") or "(sem nome)"
         answers = [(r[i].strip() if i < len(r) else "") for i in answer_idx]
-        students.append(Student(name=name, answers=answers))
+        fields = {norm[i]: (r[i].strip() if i < len(r) else "") for i in id_like}
+        students.append(Student(name=name, answers=answers, fields=fields))
 
     return students, [header[i] for i in answer_idx]
+
+
+def _first_col(cols, candidates):
+    """Primeiro nome de coluna de `candidates` presente em `cols` (ou None)."""
+    return next((c for c in candidates if c in cols), None)
+
+
+def load_roster(path) -> dict:
+    """Lê a lista de alunos (CSV). Retorna {email em minúsculas: {name, matricula}}."""
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        text = f.read()
+    if not text.strip():
+        raise ValueError("A lista de alunos está vazia.")
+    try:
+        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;")
+    except csv.Error:
+        dialect = csv.excel
+    rows = list(csv.reader(text.splitlines(), dialect))
+    norm = [h.strip().lower() for h in rows[0]]
+    email_col = _first_col(norm, EMAIL_COLUMNS)
+    name_col = _first_col(norm, NAME_COLUMNS)
+    if email_col is None:
+        raise ValueError("A lista de alunos não tem coluna de e-mail "
+                         f"(esperado: {', '.join(EMAIL_COLUMNS)}).")
+    if name_col is None:
+        raise ValueError("A lista de alunos não tem coluna de nome "
+                         f"(esperado: {', '.join(NAME_COLUMNS)}).")
+    mat_col = _first_col(norm, MATRICULA_COLUMNS)
+
+    def cell(r, col):
+        i = norm.index(col)
+        return r[i].strip() if i < len(r) else ""
+
+    roster = {}
+    for r in rows[1:]:
+        email = cell(r, email_col).lower()
+        if not email:
+            continue
+        roster[email] = {"name": cell(r, name_col),
+                         "matricula": cell(r, mat_col) if mat_col else ""}
+    return roster
+
+
+def resolve_identities(students, roster=None) -> list:
+    """Retorna, em ordem, {name, email, matricula} de cada aluno.
+
+    Nome: coluna de nome do CSV se preenchida, senão a lista de alunos (por
+    e-mail). Levanta ValueError (com TODOS os problemas) se houver e-mails
+    duplicados ou alunos sem nome.
+    """
+    roster = roster or {}
+    out, problems = [], []
+    seen, dups, unmatched = {}, [], []
+    for pos, s in enumerate(students, start=1):
+        f = s.fields
+        name = next((f[c] for c in NAME_COLUMNS if f.get(c)), "")
+        email = next((f[c] for c in EMAIL_COLUMNS if f.get(c)), "").lower()
+        matricula = next((f[c] for c in MATRICULA_COLUMNS if f.get(c)), "")
+        entry = roster.get(email) if email else None
+        if entry:
+            name = name or entry.get("name", "")
+            matricula = matricula or entry.get("matricula", "")
+        if email:
+            if email in seen and email not in dups:
+                dups.append(email)
+            seen[email] = True
+        if not name:
+            if email:
+                if email not in unmatched:
+                    unmatched.append(email)
+            else:
+                problems.append(f"linha {pos}: aluno sem nome nem e-mail.")
+        out.append({"name": name, "email": email, "matricula": matricula})
+    if dups:
+        problems.insert(0, "E-mails duplicados nas respostas: " + ", ".join(dups) + ".")
+    if unmatched:
+        problems.insert(1 if dups else 0,
+                        "E-mails sem nome (não constam na lista de alunos): "
+                        + ", ".join(unmatched) + ".")
+    if problems:
+        raise ValueError("Não foi possível identificar os alunos. " + " ".join(problems))
+    return out
 
 
 def anonymize(students):
