@@ -90,6 +90,18 @@ def test_set_ruling_validates_range(tmp_path):
     assert "S01:1" not in state["rulings"]
 
 
+def test_set_ruling_range_message_uses_decimal_comma(tmp_path):
+    state = make_state()
+    state["questions"][0]["max_points"] = 3.0
+    with pytest.raises(ValueError) as ei:
+        runstate.set_ruling(tmp_path, state, "S01", 1, 7.5)
+    assert str(ei.value) == "Nota 7,5 fora do intervalo 0 a 3 na questão 1."
+    state["questions"][0]["max_points"] = 2.5
+    with pytest.raises(ValueError) as ei:
+        runstate.set_ruling(tmp_path, state, "S01", 1, -0.25)
+    assert str(ei.value) == "Nota -0,25 fora do intervalo 0 a 2,5 na questão 1."
+
+
 def test_set_ruling_after_finalize_deletes_final_files(tmp_path):
     state = make_state()
     (tmp_path / "relatorio-final.md").write_text("x")

@@ -29,6 +29,14 @@ REASON_LABELS = {
 _TOL = 1e-9
 
 
+def _fmt_br(x: float) -> str:
+    """Número para mensagens ao professor: como grade.fmt, mas com vírgula decimal."""
+    x = float(x)
+    if abs(x - round(x)) < 1e-9:
+        return str(int(round(x)))
+    return f"{x:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
@@ -220,7 +228,7 @@ def set_ruling(
     else:
         if points < 0 or points > maxes[q] + _TOL:
             raise ValueError(
-                f"Nota {points} fora do intervalo 0 a {maxes[q]} na questão {q}"
+                f"Nota {_fmt_br(points)} fora do intervalo 0 a {_fmt_br(maxes[q])} na questão {q}."
             )
         state["rulings"][key] = {"points": float(points), "note": note, "at": _now()}
     invalidate_final(run_dir, state)
