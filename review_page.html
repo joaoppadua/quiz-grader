@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisão de notas</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --ink: #1f2328;
+    --muted: #5b636d;
+    --line: #d9dde3;
+    --paper: #ffffff;
+    --bg: #f5f6f8;
+    --accent: #1f5fbf;
+    --ok: #1d7a46;
+    --ok-bg: #eaf6ef;
+    --todo: #a15c00;
+    --todo-bg: #fff6e5;
+    --err: #b42318;
+    --err-bg: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 17px; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 1.25rem; }
+  h1, h2, h3 { line-height: 1.25; }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* Cabeçalho fixo */
+  header {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--paper); border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 6px rgba(0,0,0,.05);
+  }
+  header .wrap { padding-top: .8rem; padding-bottom: .8rem; }
+  .head-top { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  header h1 { font-size: 1.25rem; margin: 0; }
+  .meta { color: var(--muted); font-size: .9rem; margin: .1rem 0 0; }
+  .head-actions { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+  .progress { display: flex; align-items: center; gap: .6rem; margin-top: .6rem; font-size: .95rem; }
+  .bar { flex: 1; height: 8px; background: #e7eaee; border-radius: 4px; overflow: hidden; max-width: 320px; }
+  .bar > span { display: block; height: 100%; background: var(--ok); width: 0; transition: width .2s; }
+  .progress strong { font-variant-numeric: tabular-nums; }
+
+  .btn {
+    border: 1px solid var(--line); background: var(--paper); border-radius: 6px;
+    padding: .35rem .8rem; cursor: pointer; font-size: .9rem; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: .5rem 1.2rem; font-size: 1rem; }
+  .btn-primary:hover:not(:disabled) { color: #fff; filter: brightness(1.1); }
+  .linklike { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: .9rem; text-decoration: underline; }
+
+  .banner { padding: .7rem 1rem; border-radius: 6px; margin: 1rem 0 0; font-weight: 500; }
+  .banner.ok { background: var(--ok-bg); color: var(--ok); border: 1px solid #b7e0c6; }
+  .banner.warn { background: var(--todo-bg); color: var(--todo); border: 1px solid #f1d39b; }
+  .banner.err { background: var(--err-bg); color: var(--err); border: 1px solid #f3b8b2; }
+  .banner ul { margin: .4rem 0 0; padding-left: 1.2rem; font-weight: 400; }
+  .banner code { font-size: .85rem; word-break: break-all; }
+
+  main { padding-bottom: 4rem; }
+  section.block { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.25rem; margin-top: 1.25rem; }
+  section.block > h2 { font-size: 1.1rem; margin: 0 0 .6rem; }
+
+  /* Tabela de concordância */
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: .85rem; }
+  td.num, th.num { text-align: right; }
+  .flag { color: var(--todo); font-weight: 600; }
+  .good { color: var(--ok); }
+  .hint { color: var(--muted); font-size: .85rem; margin: .6rem 0 0; }
+
+  /* Questões */
+  .question > h2 { font-size: 1.2rem; margin: 0 0 .2rem; }
+  .question .counts { color: var(--muted); font-size: .9rem; margin: 0 0 .6rem; }
+  details.statement { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .8rem; background: #fafbfc; }
+  details.statement summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+  details.statement h3 { font-size: .95rem; margin: .8rem 0 .2rem; color: var(--muted); }
+  .prose { white-space: pre-wrap; margin: 0; }
+
+  /* Cartões */
+  .card {
+    scroll-margin-top: 10rem;
+    border: 1px solid var(--line); border-left: 6px solid var(--line);
+    border-radius: 8px; padding: 1rem 1.1rem; margin-top: 1rem; background: var(--paper);
+  }
+  .card.todo { border-left-color: #e8a33d; background: var(--todo-bg); }
+  .card.done { border-left-color: var(--ok); }
+  .card.audit { border-left-color: #8aa4c8; }
+  .card-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+  .sid { font-weight: 700; font-size: 1.1rem; letter-spacing: .02em; }
+  .badge { font-size: .8rem; font-weight: 600; padding: .1rem .55rem; border-radius: 999px; border: 1px solid; }
+  .badge.gap { color: #8a4b00; background: #fff1db; border-color: #f0c27a; }
+  .badge.outlier { color: #7a2a8c; background: #f6e9f9; border-color: #d9b3e3; }
+  .badge.model_error { color: var(--err); background: var(--err-bg); border-color: #f3b8b2; }
+  .badge.audit { color: #2b4f80; background: #e8f0fb; border-color: #b6cbe8; }
+  .badge.pendente { color: #4a4f57; background: #eceef1; border-color: #c9ced5; }
+  .state { margin-left: auto; font-size: .85rem; font-weight: 600; }
+  .card.todo .state { color: var(--todo); }
+  .card.done .state { color: var(--ok); }
+  .card.audit .state { color: var(--muted); }
+
+  .label { font-size: .8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: .9rem 0 .25rem; }
+  .answer { font-family: inherit; white-space: pre-wrap; background: #fbfbfc; border: 1px solid var(--line); border-radius: 6px; padding: .7rem .9rem; margin: 0; max-height: 26rem; overflow: auto; }
+  .card.todo .answer { background: #fffdf8; }
+  .models { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+  @media (max-width: 640px) { .models { grid-template-columns: 1fr; } }
+  .model { border: 1px solid var(--line); border-radius: 6px; padding: .6rem .8rem; background: var(--paper); }
+  .model-name { font-size: .85rem; color: var(--muted); font-weight: 600; }
+  .pts { font-size: 1.7rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .pts small { font-size: .9rem; color: var(--muted); font-weight: 400; }
+  .obs { margin: .3rem 0 0; font-size: .93rem; white-space: pre-wrap; }
+  .model-err { color: var(--err); font-size: .9rem; margin: .3rem 0 0; }
+  .mean { margin: .6rem 0 0; font-size: .95rem; }
+  .mean strong { font-variant-numeric: tabular-nums; }
+
+  .ruling { margin-top: 1rem; padding-top: .9rem; border-top: 1px dashed var(--line); }
+  .ruling-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .ruling > label { display: block; font-weight: 600; margin-bottom: .35rem; }
+  .score { width: 6.5rem; padding: .4rem .6rem; border: 2px solid #9aa3ad; border-radius: 6px; font-size: 1.1rem; font-weight: 700; text-align: center; background: #fff; }
+  .card.todo .score { border-color: #e8a33d; }
+  .score.invalid { border-color: var(--err); background: var(--err-bg); }
+  .note-row { margin-top: .6rem; }
+  .note-row label { display: block; font-weight: 400; font-size: .9rem; color: var(--muted); margin-bottom: .2rem; }
+  .note { width: 100%; padding: .4rem .6rem; border: 1px solid #b8c0c9; border-radius: 6px; resize: vertical; min-height: 2.4rem; background: #fff; }
+  .status { margin-top: .4rem; font-size: .9rem; min-height: 1.4em; color: var(--muted); }
+  .status.saved { color: var(--ok); font-weight: 600; }
+  .status.error { color: var(--err); font-weight: 600; }
+  .empty { color: var(--muted); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="head-top">
+      <div>
+        <h1 id="title">Revisão</h1>
+        <p class="meta" id="meta">Carregando…</p>
+      </div>
+      <div class="head-actions">
+        <button type="button" class="btn" id="next-btn">Próximo pendente ↓</button>
+        <button type="button" class="btn btn-primary" id="finalize-btn" disabled>Finalizar</button>
+      </div>
+    </div>
+    <div class="progress">
+      <span>Progresso: <strong id="progress-text">–</strong></span>
+      <div class="bar" aria-hidden="true"><span id="progress-bar"></span></div>
+      <span class="meta" id="finalize-hint"></span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="banner" role="status" aria-live="polite"></div>
+  <section class="block" id="agreement">
+    <h2>Concordância entre os modelos, por questão</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Questão</th><th class="num">n</th><th class="num">ICC</th>
+          <th class="num">|Δ| médio</th><th class="num">viés</th><th>situação</th><th class="num">para revisar</th>
+        </tr>
+      </thead>
+      <tbody id="agreement-body"></tbody>
+    </table>
+    <p class="hint" id="agreement-hint"></p>
+  </section>
+  <div id="questions"></div>
+</main>
+
+<script>
+"use strict";
+let view = null;
+let wasFinalized = false;
+let finalizeMessage = null;   // {kind, node} após clicar em Finalizar
+const cards = new Map();      // "S07:2" → {item, els}
+
+const REQUIRED = (it) => it.required;
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children) {
+    if (c === null || c === undefined) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+function fmt(x) {
+  if (x === null || x === undefined) return "—";
+  return Number(Math.round(x * 100) / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+}
+function parseLocal(text) {
+  const t = String(text).trim().replace(",", ".");
+  if (t === "" || !/^[-+]?(\d+\.?\d*|\.\d+)$/.test(t)) return NaN;
+  return Number(t);
+}
+const same = (a, b) => a !== null && b !== null && Math.abs(a - b) < 1e-9;
+
+async function api(method, path, body) {
+  const resp = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = {};
+  try { data = await resp.json(); } catch (e) { data = { erro: "resposta inválida do servidor" }; }
+  return { ok: resp.ok, status: resp.status, data };
+}
+
+/* ---------- cabeçalho, banner e tabela ---------- */
+
+function renderHeader() {
+  const [a, b] = view.models;
+  document.title = `Revisão — ${view.quiz}`;
+  document.getElementById("title").textContent = `Revisão — ${view.quiz}`;
+  document.getElementById("meta").textContent =
+    `${view.students} alunos · ${a.short} × ${b.short}`;
+  updateProgress();
+}
+
+function updateProgress() {
+  const { decided, required } = view.progress;
+  document.getElementById("progress-text").textContent = `${decided} / ${required} decididos`;
+  document.getElementById("progress-bar").style.width =
+    required ? `${(100 * decided) / required}%` : "100%";
+  const ready = decided === required;
+  const btn = document.getElementById("finalize-btn");
+  btn.disabled = !ready;
+  document.getElementById("finalize-hint").textContent = ready
+    ? (view.finalized ? "documentos finais gerados" : "pronto para finalizar")
+    : `faltam ${required - decided}`;
+  document.getElementById("next-btn").disabled = ready;
+  renderBanner();
+}
+
+function renderBanner() {
+  const box = document.getElementById("banner");
+  box.replaceChildren();
+  if (finalizeMessage) box.append(finalizeMessage);
+  else if (view.finalized) {
+    box.append(el("div", { class: "banner ok", text: "Notas finalizadas. Os documentos finais estão no diretório da rodada." }));
+  } else if (wasFinalized) {
+    box.append(el("div", { class: "banner warn", text: "Notas alteradas — finalize novamente." }));
+  }
+}
+
+function renderAgreement() {
+  const body = document.getElementById("agreement-body");
+  body.replaceChildren();
+  for (const r of view.agreement) {
+    const situation = r.flagged
+      ? el("td", { class: "flag" }, "⚑ sinalizada")
+      : el("td", { class: "good" }, "✓ forte");
+    body.append(el("tr", {},
+      el("td", {}, `Q${r.q}`),
+      el("td", { class: "num" }, r.n),
+      el("td", { class: "num" }, r.icc === null ? "—" : r.icc.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })),
+      el("td", { class: "num" }, `${(r.mean_abs_gap_pct * 100).toFixed(0)}%`),
+      el("td", { class: "num" }, (r.bias >= 0 ? "+" : "") + fmt(r.bias)),
+      situation,
+      el("td", { class: "num" }, r.items),
+    ));
+  }
+  const [a, b] = view.models;
+  document.getElementById("agreement-hint").textContent =
+    `ICC: concordância absoluta (descritiva; n pequeno a torna instável). ` +
+    `|Δ| médio: diferença média entre os modelos, em % da nota máxima. ` +
+    `Viés: média de (${a.short} − ${b.short}), em pontos.`;
+}
+
+/* ---------- cartões ---------- */
+
+function modelBox(model, entry, max) {
+  const box = el("div", { class: "model" },
+    el("div", { class: "model-name" }, model.short),
+    el("div", { class: "pts" }, fmt(entry.points), " ", el("small", {}, `/ ${fmt(max)}`)),
+  );
+  if (entry.error) box.append(el("p", { class: "model-err" }, `erro: ${entry.error}`));
+  if (entry.observation) box.append(el("p", { class: "obs" }, entry.observation));
+  return box;
+}
+
+function buildCard(item, question) {
+  const id = `${item.student}-q${item.q}`;
+  const [ma, mb] = view.models;
+  const max = question.max_points;
+  const score = el("input", {
+    id: `nota-${id}`, class: "score", type: "text", inputmode: "decimal", autocomplete: "off",
+  });
+  const note = el("textarea", { id: `obs-${id}`, class: "note", rows: "1" });
+  const status = el("div", { class: "status", "aria-live": "polite" });
+  const state = el("span", { class: "state" });
+  const card = el("article", { class: "card", id: `card-${id}`, "aria-labelledby": `h-${id}` });
+
+  const entry = { item, question, card, score, note, status, state, lastSent: undefined };
+  const use = (pts) => () => { score.value = fmt(pts); save(entry); };
+
+  card.append(
+    el("div", { class: "card-head" },
+      el("span", { class: "sid", id: `h-${id}` }, item.student),
+      el("span", { class: `badge ${item.reason}` }, item.label),
+      state,
+    ),
+    el("div", { class: "label" }, "Resposta do aluno"),
+    el("pre", { class: "answer" }, item.answer.trim() ? item.answer : "(em branco)"),
+    el("div", { class: "label" }, "Correção dos modelos"),
+    el("div", { class: "models" }, modelBox(ma, item.a, max), modelBox(mb, item.b, max)),
+    el("p", { class: "mean" }, "Média: ", el("strong", {}, fmt(item.mean))),
+    el("div", { class: "ruling" },
+      el("label", { for: score.id }, `Sua nota (0–${fmt(max)})`),
+      el("div", { class: "ruling-row" },
+        score,
+        el("button", { type: "button", class: "btn", disabled: item.mean === null, onclick: use(item.mean) }, "usar média"),
+        el("button", { type: "button", class: "btn", disabled: item.a.points === null, onclick: use(item.a.points) }, `usar ${ma.short}`),
+        el("button", { type: "button", class: "btn", disabled: item.b.points === null, onclick: use(item.b.points) }, `usar ${mb.short}`),
+        el("button", { type: "button", class: "btn", onclick: () => { score.value = ""; note.value = ""; save(entry); } }, "limpar"),
+      ),
+      el("div", { class: "note-row" },
+        el("label", { for: note.id }, "Observação do professor (opcional)"),
+        note,
+      ),
+      status,
+    ),
+  );
+
+  score.addEventListener("change", () => save(entry));
+  score.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(entry); } });
+  note.addEventListener("change", () => save(entry));
+  score.addEventListener("input", () => score.classList.remove("invalid"));
+
+  fillFromItem(entry);
+  return entry;
+}
+
+// Valores do cartão a partir do que está salvo (decisão ou, na auditoria, a média).
+function fillFromItem(entry) {
+  const { item, score, note } = entry;
+  if (item.ruling) {
+    score.value = fmt(item.ruling.points);
+    note.value = item.ruling.note || "";
+  } else {
+    score.value = item.reason === "audit" && item.mean !== null ? fmt(item.mean) : "";
+    note.value = "";
+  }
+  entry.lastSent = payloadKey(item.ruling ? item.ruling.points : null, note.value);
+  paintState(entry);
+}
+
+function paintState(entry, message, kind) {
+  const { item, card, state, status } = entry;
+  const decided = item.ruling !== null;
+  card.classList.toggle("todo", item.required && !decided);
+  card.classList.toggle("done", decided);
+  card.classList.toggle("audit", !item.required && !decided);
+  if (item.required) state.textContent = decided ? "✓ decidido" : "aguardando sua nota";
+  else state.textContent = decided ? "✓ nota alterada" : "(sem alteração)";
+  status.className = "status" + (kind ? ` ${kind}` : "");
+  status.textContent = message || "";
+}
+
+const payloadKey = (points, note) => JSON.stringify([points, (note || "").trim()]);
+
+async function save(entry) {
+  const { item, score, note } = entry;
+  const isAudit = item.reason === "audit";
+  const raw = score.value.trim();
+  const noteText = note.value.trim();
+  let points = null;
+  if (raw === "") {
+    if (isAudit && item.mean !== null) {   // auditoria vazia volta à média
+      score.value = fmt(item.mean);
+      points = item.mean;
+    }
+  } else {
+    points = parseLocal(raw);
+    if (Number.isNaN(points)) {
+      score.classList.add("invalid");
+      paintState(entry, `erro: nota inválida “${raw}” (use um número, ex.: 7,5)`, "error");
+      return;
+    }
+  }
+  // Na auditoria, manter a média sem observação não é decisão do professor.
+  if (isAudit && same(points, item.mean) && !noteText) points = null;
+  if (points === null && noteText) {
+    paintState(entry, "Informe a nota para salvar a observação.", "error");
+    return;
+  }
+
+  const key = payloadKey(points, noteText);
+  if (key === entry.lastSent) return;   // nada mudou
+  paintState(entry, "salvando…");
+  let res;
+  try {
+    res = await api("POST", "/api/ruling", { student: item.student, q: item.q, points, note: noteText });
+  } catch (e) {
+    paintState(entry, "erro: servidor fora do ar — o terminal com grade.py review ainda está aberto?", "error");
+    return;
+  }
+  if (!res.ok) {
+    score.classList.add("invalid");
+    paintState(entry, `erro: ${res.data.erro || res.status}`, "error");
+    return;
+  }
+  score.classList.remove("invalid");
+  entry.lastSent = key;
+  applyView(res.data);
+  paintState(entry, points === null ? "✓ salvo (sem nota do professor)" : "✓ salvo", "saved");
+}
+
+/* ---------- atualização a partir do servidor ---------- */
+
+function applyView(newView) {
+  if (view && view.finalized) wasFinalized = true;
+  if (newView.finalized) wasFinalized = false;
+  finalizeMessage = null;
+  view = newView;
+  for (const q of view.questions) {
+    for (const item of q.items) {
+      const entry = cards.get(`${item.student}:${item.q}`);
+      if (!entry) continue;
+      entry.item = item;
+      paintState(entry);
+    }
+  }
+  updateProgress();
+}
+
+function renderQuestions() {
+  const root = document.getElementById("questions");
+  root.replaceChildren();
+  cards.clear();
+  const withItems = view.questions.filter((q) => q.items.length);
+  if (!withItems.length) {
+    root.append(el("section", { class: "block" }, el("p", { class: "empty" }, "Nenhuma resposta para revisar.")));
+    return;
+  }
+  for (const q of withItems) {
+    const req = q.items.filter(REQUIRED).length;
+    const audit = q.items.length - req;
+    const parts = [];
+    if (req) parts.push(`${req} para decidir`);
+    if (audit) parts.push(`${audit} de auditoria`);
+    const section = el("section", { class: "block question", id: `q${q.n}` },
+      el("h2", {}, `Questão ${q.n} `, el("span", { class: "meta" }, `(máx ${fmt(q.max_points)})`)),
+      el("p", { class: "counts" }, parts.join(" · ")),
+      el("details", { class: "statement" },
+        el("summary", {}, "Enunciado e resposta-modelo"),
+        el("h3", {}, "Enunciado"),
+        el("p", { class: "prose" }, q.text),
+        el("h3", {}, "Resposta-modelo"),
+        el("p", { class: "prose" }, q.model_answer),
+      ),
+    );
+    for (const item of q.items) {
+      const entry = buildCard(item, q);
+      cards.set(`${item.student}:${item.q}`, entry);
+      section.append(entry.card);
+    }
+    root.append(section);
+  }
+}
+
+function goToNextPending() {
+  const pending = [...cards.values()].filter((c) => c.item.required && c.item.ruling === null);
+  if (!pending.length) return;
+  const y = window.scrollY + 1;
+  const headerH = document.querySelector("header").offsetHeight;
+  const next = pending.find((c) => c.card.getBoundingClientRect().top + window.scrollY - headerH > y + 10) || pending[0];
+  next.card.scrollIntoView({ behavior: "smooth", block: "start" });
+  next.score.focus({ preventScroll: true });
+}
+
+async function finalizeRun() {
+  const btn = document.getElementById("finalize-btn");
+  btn.disabled = true;
+  let res;
+  try {
+    res = await api("POST", "/api/finalize");
+  } catch (e) {
+    finalizeMessage = el("div", { class: "banner err", text: "erro: servidor fora do ar." });
+    renderBanner();
+    btn.disabled = false;
+    return;
+  }
+  const refreshed = await api("GET", "/api/view");
+  if (refreshed.ok) applyView(refreshed.data);
+  if (res.ok) {
+    finalizeMessage = el("div", { class: "banner ok" },
+      "Notas finalizadas. Documentos gerados:",
+      el("ul", {}, ...res.data.arquivos.map((p) => el("li", {}, el("code", {}, p)))));
+  } else {
+    const list = (res.data.pendentes || []).map((p) =>
+      el("li", {}, `${p.student} — Q${p.q} (${p.label})`));
+    finalizeMessage = el("div", { class: "banner err" }, `erro: ${res.data.erro || res.status}`,
+      list.length ? el("ul", {}, ...list) : null);
+  }
+  renderBanner();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function init() {
+  document.getElementById("finalize-btn").addEventListener("click", finalizeRun);
+  document.getElementById("next-btn").addEventListener("click", goToNextPending);
+  let res;
+  try {
+    res = await api("GET", "/api/view");
+  } catch (e) {
+    res = { ok: false, data: { erro: "servidor fora do ar" } };
+  }
+  if (!res.ok) {
+    document.getElementById("meta").textContent = `erro: ${res.data.erro}`;
+    return;
+  }
+  view = res.data;
+  renderHeader();
+  renderAgreement();
+  renderQuestions();
+}
+init();
+</script>
+</body>
+</html>

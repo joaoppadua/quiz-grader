@@ -842,8 +842,13 @@ def cmd_run(args) -> int:
 
 
 def cmd_review(args) -> int:
-    print("[erro] A página de revisão ainda não está disponível.", file=sys.stderr)
-    return 1
+    import review_server  # import tardio: review_server importa final_docs, que importa grade
+
+    if runstate.load_state(Path(args.dir)) is None:
+        print(f"[erro] Nenhuma rodada encontrada em {args.dir}.", file=sys.stderr)
+        return 1
+    review_server.serve(Path(args.dir), open_browser=not args.no_browser)
+    return 0
 
 
 def cmd_finalize(args) -> int:
