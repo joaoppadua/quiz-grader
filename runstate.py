@@ -184,6 +184,15 @@ def refresh_review_items(state: dict) -> None:
     )
 
 
+def refresh_review_items_persisted(run_dir: Path, state: dict) -> None:
+    """Recalcula a lista de revisão (determinística: semente fixa; não toca nas decisões)
+    e grava o estado só se ela mudou."""
+    before = state["review_items"]
+    refresh_review_items(state)
+    if state["review_items"] != before:
+        save_state(run_dir, state)
+
+
 def set_ruling(
     run_dir: Path,
     state: dict,

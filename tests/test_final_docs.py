@@ -151,3 +151,15 @@ def _state_with_finals(finals, scale=10.0):
 ])
 def test_final_total_exact_decimal_sum(finals, expected):
     assert final_docs.final_total(_state_with_finals(finals), "S01") == expected
+
+
+def test_finalize_refreshes_stale_review_items(tmp_path):
+    state = divergent_state()
+    expected = list(state["review_items"])
+    assert any(i["reason"] == "gap" or i["reason"] == "outlier" for i in expected)
+    state["review_items"] = []  # rodada interrompida antes de atualizar a lista
+    runstate.save_state(tmp_path, state)
+    with pytest.raises(final_docs.NotReady):
+        final_docs.finalize(tmp_path)
+    assert runstate.load_state(tmp_path)["review_items"] == expected
+    assert not (tmp_path / "notas-finais.md").exists()

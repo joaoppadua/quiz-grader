@@ -248,3 +248,15 @@ def test_negative_content_length_rejected(run_dir, server):
     resp = conn.getresponse()
     assert resp.status == 400 and json.loads(resp.read().decode("utf-8"))["erro"]
     conn.close()
+
+
+def test_view_refreshes_stale_review_items(run_dir, server):
+    state = runstate.load_state(run_dir)
+    expected = list(state["review_items"])
+    assert expected
+    state["review_items"] = []
+    runstate.save_state(run_dir, state)
+    status, _, body = _get(server, "/api/view")
+    assert status == 200
+    assert _required(json.loads(body))
+    assert runstate.load_state(run_dir)["review_items"] == expected

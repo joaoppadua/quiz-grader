@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from grade import _cell, fmt
-from runstate import FINAL_FILES, compute_agreement, load_state, save_state, undecided_required
+from runstate import (
+    FINAL_FILES,
+    compute_agreement,
+    load_state,
+    refresh_review_items_persisted,
+    save_state,
+    undecided_required,
+)
 
 REASONS = {
     "model_error": "erro de um modelo",
@@ -173,6 +180,8 @@ def finalize(run_dir: Path) -> Tuple[Path, Path]:
     state = load_state(run_dir)
     if state is None:
         raise ValueError(f"Nenhum state.json em {run_dir}")
+    # Uma rodada interrompida pode ter deixado a lista de revisão desatualizada.
+    refresh_review_items_persisted(run_dir, state)
     items = undecided_required(state)
     for st in state["students"]:
         for q in state["questions"]:

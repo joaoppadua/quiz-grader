@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import List, Optional
 
 import final_docs
-from runstate import compute_agreement, load_state, set_ruling
+from runstate import compute_agreement, load_state, refresh_review_items_persisted, set_ruling
 
 PAGE = Path(__file__).resolve().parent / "review_page.html"
 HOST = "127.0.0.1"
@@ -161,9 +161,12 @@ class _Handler(BaseHTTPRequestHandler):
                    "application/json; charset=utf-8")
 
     def _state(self) -> Optional[dict]:
+        """Estado do disco, com a lista de revisão atualizada (chamar com o lock)."""
         state = load_state(self.server.run_dir)
         if state is None:
             self._json(404, {"erro": f"Nenhuma rodada encontrada em {self.server.run_dir}."})
+            return None
+        refresh_review_items_persisted(self.server.run_dir, state)
         return state
 
     def do_GET(self) -> None:  # noqa: N802
@@ -171,7 +174,8 @@ class _Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/view":
-            state = self._state()
+            with self.server.lock:
+                state = self._state()
             if state is not None:
                 self._json(200, build_review_view(state))
         else:
