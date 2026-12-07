@@ -5,11 +5,18 @@ strings ("1"); chaves de `rulings` são f"{aluno}:{q}". As APIs em memória usam
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, Iterator, List, Optional, Sequence, Tuple
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover — Windows
+    fcntl = None
 
 from agreement import QuestionStats, question_stats, select_review_items
 
@@ -17,6 +24,7 @@ if TYPE_CHECKING:  # evita ciclos de importação
     from grade import Grading, Key
 
 STATE_FILE = "state.json"
+LOCK_FILE = ".state.lock"
 FINAL_FILES = ("relatorio-final.md", "notas-finais.md")
 # Rótulos dos motivos de revisão: os mesmos na página, no terminal e no relatório final.
 REASON_LABELS = {
@@ -78,6 +86,32 @@ def new_state(
         "rulings": {},
         "finalized_at": None,
     }
+
+
+@contextlib.contextmanager
+def state_lock(run_dir: Path) -> Iterator[None]:
+    """Lock exclusivo entre processos sobre o estado da rodada (`run`, servidor de revisão,
+    `finalize`). Quem lê-modifica-grava state.json o faz dentro deste bloco, para que uma
+    gravação não apague a de outro processo. Não é reentrante: não aninhar."""
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    with open(run_dir / LOCK_FILE, "a") as f:
+        if fcntl is None:  # Windows: sem flock; segue sem lock
+            yield
+            return
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def mean_points(pts: Sequence[Optional[float]]) -> Optional[float]:
+    """Média exata das notas dos modelos (em Decimal: (0.7 + 0.2) / 2 em float dá
+    0.44999…, que arredondaria o total para baixo). None se faltar alguma nota."""
+    if not pts or any(p is None for p in pts):
+        return None
+    return float(sum(Decimal(str(p)) for p in pts) / len(pts))
 
 
 def load_state(run_dir: Path) -> Optional[dict]:

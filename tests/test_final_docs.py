@@ -216,3 +216,12 @@ def test_final_report_uses_page_labels(tmp_path):
     for reason in reasons:
         assert f"### {runstate.REASON_LABELS[reason]}" in out
     assert "### erro do modelo" in out and "### auditoria aleatória" in out
+
+
+def test_model_mean_is_exact_decimal():
+    # (0.7 + 0.2) / 2 em float = 0.44999999999999996, que arredondaria para 0,4
+    state = make_state()
+    runstate.record_grading(state, "S01", M_A, grading("S01", 0.7, 0))
+    runstate.record_grading(state, "S01", M_B, grading("S01", 0.2, 0))
+    assert final_docs.final_points(state, "S01", 1) == (0.45, "média")
+    assert final_docs.final_total(state, "S01") == 0.5

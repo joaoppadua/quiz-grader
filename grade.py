@@ -800,7 +800,8 @@ def cmd_run(args) -> int:
               "matricula": ident["matricula"], "answers": a["answers"]}
              for a, ident in zip(anon, identities)],
             models, thresholds, key_hash, answers_hash)
-        runstate.save_state(run_dir, state)
+        with runstate.state_lock(run_dir):
+            runstate.save_state(run_dir, state)
     else:
         try:
             runstate.check_compatible(state, key_hash, answers_hash, models, thresholds)
@@ -820,13 +821,15 @@ def cmd_run(args) -> int:
         """Atualiza a lista de revisão e grava; se a rodada estava finalizada e algo mudou,
         os documentos finais ficaram desatualizados e são removidos."""
         runstate.refresh_review_items(state)
-        runstate.sync_rulings_from_disk(run_dir, state)
-        if (recorded or state["review_items"] != review_items_before) and \
-                runstate.invalidate_final(run_dir, state):
+        with runstate.state_lock(run_dir):
+            runstate.sync_rulings_from_disk(run_dir, state)
+            invalidated = (recorded or state["review_items"] != review_items_before) and \
+                runstate.invalidate_final(run_dir, state)
+            runstate.save_state(run_dir, state)
+        if invalidated:
             print("[aviso] As correções mudaram depois da finalização: os documentos finais "
                   "foram removidos. Revise e gere-os de novo com:\n"
                   f"  python grade.py finalize {shlex.quote(str(run_dir))}", file=sys.stderr)
-        runstate.save_state(run_dir, state)
 
     pending = runstate.pending_gradings(state)
     by_student = {}
@@ -856,7 +859,8 @@ def cmd_run(args) -> int:
             # Lista de revisão sempre atual no disco: a página aberta durante a correção
             # não precisa regravar o estado (o que poderia sobrescrever esta gravação).
             runstate.refresh_review_items(state)
-            runstate.save_state_preserving_rulings(run_dir, state)
+            with runstate.state_lock(run_dir):
+                runstate.save_state_preserving_rulings(run_dir, state)
     except KeyboardInterrupt:
         ex.shutdown(wait=False, cancel_futures=True)
         finish_save()
@@ -891,7 +895,8 @@ def cmd_finalize(args) -> int:
         print(f"[erro] Nenhuma rodada encontrada em {args.dir}.", file=sys.stderr)
         return 1
     try:
-        report_path, table_path = final_docs.finalize(Path(args.dir))
+        with runstate.state_lock(Path(args.dir)):
+            report_path, table_path = final_docs.finalize(Path(args.dir))
     except final_docs.NotReady as e:
         print("[erro] Ainda há itens sem decisão:", file=sys.stderr)
         for it in e.items:

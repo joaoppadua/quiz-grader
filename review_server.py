@@ -19,8 +19,10 @@ from runstate import (
     REASON_LABELS,
     compute_agreement,
     load_state,
+    mean_points,
     refresh_review_items_persisted,
     set_ruling,
+    state_lock,
 )
 
 PAGE = Path(__file__).resolve().parent / "review_page.html"
@@ -102,7 +104,7 @@ def build_review_view(state: dict) -> dict:
             "answer": ans[idx] if idx < len(ans) else "",
             "a": a,
             "b": b,
-            "mean": None if None in pts else sum(pts) / 2,
+            "mean": mean_points(pts),
             "ruling": None if ruling is None else {"points": ruling["points"], "note": ruling.get("note", "")},
         })
 
@@ -160,7 +162,8 @@ class _Handler(BaseHTTPRequestHandler):
                    "application/json; charset=utf-8")
 
     def _state(self) -> Optional[dict]:
-        """Estado do disco, com a lista de revisão atualizada (chamar com o lock)."""
+        """Estado do disco, com a lista de revisão atualizada (chamar com os dois locks:
+        o da thread e o `state_lock` entre processos)."""
         state = load_state(self.server.run_dir)
         if state is None:
             self._json(404, {"erro": f"Nenhuma rodada encontrada em {self.server.run_dir}."})
@@ -173,7 +176,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
         elif path == "/api/view":
-            with self.server.lock:
+            with self.server.lock, state_lock(self.server.run_dir):
                 state = self._state()
             if state is not None:
                 self._json(200, build_review_view(state))
@@ -197,7 +200,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(400, {"erro": "Requisição inválida (JSON esperado)."})
             return
         path = self.path.split("?", 1)[0]
-        with self.server.lock:
+        with self.server.lock, state_lock(self.server.run_dir):
             if path == "/api/ruling":
                 self._ruling(body)
             elif path == "/api/finalize":

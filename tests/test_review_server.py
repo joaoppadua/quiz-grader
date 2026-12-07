@@ -260,3 +260,27 @@ def test_view_refreshes_stale_review_items(run_dir, server):
     assert status == 200
     assert _required(json.loads(body))
     assert runstate.load_state(run_dir)["review_items"] == expected
+
+
+def test_view_mean_is_exact_decimal(run_dir):
+    state = runstate.load_state(run_dir)
+    for m, p in ((M_A, 0.7), (M_B, 0.2)):
+        runstate.record_grading(state, "S02", m, _grading("S02", p, 3))
+    state["review_items"] = [{"student": "S02", "q": 1, "reason": "audit"}]
+    view = review_server.build_review_view(state)
+    item = [i for qv in view["questions"] for i in qv["items"]][0]
+    assert item["mean"] == 0.45
+
+
+def test_ruling_waits_for_state_lock(run_dir, server):
+    """Enquanto outro processo (ex.: `run`) segura o lock do estado, a decisão espera."""
+    result = {}
+    with runstate.state_lock(run_dir):
+        t = threading.Thread(target=lambda: result.update(
+            r=_post(server, "/api/ruling", {"student": "S01", "q": 1, "points": 2})))
+        t.start()
+        t.join(0.5)
+        assert t.is_alive() and "r" not in result
+    t.join(5)
+    assert result["r"][0] == 200
+    assert runstate.load_state(run_dir)["rulings"]["S01:1"]["points"] == 2.0

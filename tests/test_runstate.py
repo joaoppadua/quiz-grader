@@ -139,3 +139,25 @@ def test_check_compatible_rejects_changed_thresholds():
         runstate.check_compatible(state, "kh", "zzz", [M_A, M_B], dict(THRESHOLDS))
     with pytest.raises(ValueError):
         runstate.check_compatible(state, "kh", "abcdef0123", [M_B, M_A], dict(THRESHOLDS))
+
+
+def test_mean_points_exact():
+    assert runstate.mean_points([0.7, 0.2]) == 0.45
+    assert runstate.mean_points([0.7, None]) is None
+
+
+def test_state_lock_excludes_other_holders(tmp_path):
+    import fcntl
+    lock_path = tmp_path / runstate.LOCK_FILE
+    with runstate.state_lock(tmp_path):
+        with open(lock_path, "a") as f:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with open(lock_path, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # liberado ao sair do bloco
+
+
+def test_state_lock_creates_run_dir(tmp_path):
+    with runstate.state_lock(tmp_path / "nova"):
+        pass
+    assert (tmp_path / "nova" / runstate.LOCK_FILE).exists()

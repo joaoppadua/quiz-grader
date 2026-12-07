@@ -281,3 +281,46 @@ def test_identical_models_are_rejected(tmp_path, monkeypatch, capsys):
     assert "[erro]" in capsys.readouterr().err
     assert calls == []
     assert not (tmp_path / "r" / "state.json").exists()
+
+
+def _guard_saves_with_lock(monkeypatch):
+    """Faz save_state falhar se chamado fora do lock do estado."""
+    import contextlib
+    import runstate
+    held = {"n": 0}
+    real_lock, real_save = runstate.state_lock, runstate.save_state
+
+    @contextlib.contextmanager
+    def lock(run_dir):
+        with real_lock(run_dir):
+            held["n"] += 1
+            try:
+                yield
+            finally:
+                held["n"] -= 1
+
+    def save(run_dir, state):
+        assert held["n"] > 0, "save_state fora do lock"
+        real_save(run_dir, state)
+
+    monkeypatch.setattr(runstate, "state_lock", lock)
+    monkeypatch.setattr(runstate, "save_state", save)
+
+
+def test_run_saves_only_under_state_lock(tmp_path, monkeypatch):
+    monkeypatch.setattr(grade, "grade_student", make_fake([]))
+    _guard_saves_with_lock(monkeypatch)
+    assert grade.main(run_args(tmp_path / "r")) == 0
+
+
+def test_interrupted_run_saves_under_state_lock(tmp_path, monkeypatch):
+    base = make_fake([])
+
+    def fake(model, system_prompt, key, answers, student_id="?"):
+        if student_id == "S02":
+            raise KeyboardInterrupt
+        return base(model, system_prompt, key, answers, student_id)
+
+    monkeypatch.setattr(grade, "grade_student", fake)
+    _guard_saves_with_lock(monkeypatch)
+    assert grade.main(run_args(tmp_path / "r")) == 130

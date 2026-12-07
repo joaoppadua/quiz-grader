@@ -12,6 +12,7 @@ from runstate import (
     REASON_LABELS,
     compute_agreement,
     load_state,
+    mean_points,
     refresh_review_items_persisted,
     save_state,
     undecided_required,
@@ -41,10 +42,8 @@ def final_points(state: dict, student_id: str, q: int) -> Tuple[Optional[float],
     ruling = state["rulings"].get(f"{student_id}:{q}")
     if ruling is not None:
         return ruling["points"], "professor"
-    pts = [_model_points(state, student_id, m, q) for m in state["models"]]
-    if all(p is not None for p in pts):
-        return sum(pts) / len(pts), "média"
-    return None, "pendente"
+    mean = mean_points([_model_points(state, student_id, m, q) for m in state["models"]])
+    return (mean, "média") if mean is not None else (None, "pendente")
 
 
 def final_total(state: dict, student_id: str) -> float:
@@ -182,6 +181,7 @@ def render_agent_table(
 
 
 def finalize(run_dir: Path) -> Tuple[Path, Path]:
+    """Gera os documentos finais. Quem chama segura `runstate.state_lock(run_dir)`."""
     run_dir = Path(run_dir)
     state = load_state(run_dir)
     if state is None:
