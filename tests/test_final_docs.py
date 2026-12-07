@@ -126,3 +126,28 @@ def test_finalize_refuses_when_a_grading_is_missing(tmp_path):
     assert {"student": "S03", "q": 1, "reason": "pendente"} in ei.value.items
     assert not (tmp_path / "relatorio-final.md").exists()
     assert not (tmp_path / "notas-finais.md").exists()
+
+
+def _state_with_finals(finals, scale=10.0):
+    """Estado de um aluno em que ambos os modelos dão `finals` (média = o próprio valor)."""
+    key = SimpleNamespace(
+        quiz="Prova",
+        scale=scale,
+        questions=[SimpleNamespace(n=i, text=f"q{i}", model_answer="r", max_points=5.0)
+                   for i in range(1, len(finals) + 1)],
+    )
+    students = [{"id": "S01", "name": "Ana", "email": "a@x", "matricula": "1",
+                 "answers": ["x"] * len(finals)}]
+    state = runstate.new_state(key, students, [M_A, M_B], dict(THRESHOLDS), "kh", "abcdef0123")
+    qs = [QResult(i, p, 5.0, "o") for i, p in enumerate(finals, start=1)]
+    for m in (M_A, M_B):
+        runstate.record_grading(state, "S01", m, Grading("S01", qs, "ok", sum(finals), scale, None))
+    return state
+
+
+@pytest.mark.parametrize("finals,expected", [
+    ([1.25, 0.8, 1.3, 1.1], 4.5),  # soma em float: 4.449999999999999
+    ([0.05, 2.3], 2.4),            # soma em float: 2.3499999999999996
+])
+def test_final_total_exact_decimal_sum(finals, expected):
+    assert final_docs.final_total(_state_with_finals(finals), "S01") == expected

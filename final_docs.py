@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from agreement import round_half_up
 from grade import _cell, fmt
 from runstate import FINAL_FILES, compute_agreement, load_state, save_state, undecided_required
 
@@ -44,12 +44,15 @@ def final_points(state: dict, student_id: str, q: int) -> Tuple[Optional[float],
 
 
 def final_total(state: dict, student_id: str) -> float:
-    total = 0.0
+    """Soma exata em Decimal (a soma em float erra o arredondamento: 1.25+0.8+1.3+1.1
+    dá 4.4499…), limitada à escala e arredondada uma vez, meio para cima, a 0,1."""
+    total = Decimal(0)
     for q in state["questions"]:
         p, _ = final_points(state, student_id, q["n"])
         if p is not None:
-            total += p
-    return round_half_up(min(total, state["scale"]), 1)
+            total += Decimal(str(p))
+    total = min(total, Decimal(str(state["scale"])))
+    return float(total.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
 
 def _ruled(state: dict, student_id: str) -> List[int]:
