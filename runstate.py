@@ -79,6 +79,32 @@ def save_state(run_dir: Path, state: dict) -> None:
     os.replace(tmp, run_dir / STATE_FILE)
 
 
+def sync_rulings_from_disk(run_dir: Path, state: dict) -> None:
+    """Traz do disco `rulings` e `finalized_at` (o disco vence: só o servidor de revisão
+    grava decisões, possivelmente enquanto `run` corrige)."""
+    disk = load_state(run_dir)
+    if disk is not None:
+        state["rulings"] = disk.get("rulings", {})
+        state["finalized_at"] = disk.get("finalized_at")
+
+
+def save_state_preserving_rulings(run_dir: Path, state: dict) -> None:
+    sync_rulings_from_disk(run_dir, state)
+    save_state(run_dir, state)
+
+
+def invalidate_final(run_dir: Path, state: dict) -> bool:
+    """Apaga os documentos finais e desmarca a finalização. True se a rodada estava finalizada."""
+    if not state.get("finalized_at"):
+        return False
+    for name in FINAL_FILES:
+        f = Path(run_dir) / name
+        if f.exists():
+            f.unlink()
+    state["finalized_at"] = None
+    return True
+
+
 def record_grading(state: dict, student_id: str, model: str, grading: "Grading") -> None:
     questions = {}
     for qr in grading.questions:
@@ -180,12 +206,7 @@ def set_ruling(
                 f"Nota {points} fora do intervalo 0 a {maxes[q]} na questão {q}"
             )
         state["rulings"][key] = {"points": float(points), "note": note, "at": _now()}
-    if state.get("finalized_at"):
-        for name in FINAL_FILES:
-            f = Path(run_dir) / name
-            if f.exists():
-                f.unlink()
-        state["finalized_at"] = None
+    invalidate_final(run_dir, state)
     save_state(run_dir, state)
 
 

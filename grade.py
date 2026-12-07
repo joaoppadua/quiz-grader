@@ -724,6 +724,10 @@ def cmd_run(args) -> int:
         print(f"[erro] O fluxo de revisão exige exatamente 2 modelos (recebi {len(models)}).",
               file=sys.stderr)
         return 1
+    if models is not None and models[0] == models[1]:
+        print(f"[erro] Os dois modelos precisam ser diferentes (recebi {models[0]} duas vezes).",
+              file=sys.stderr)
+        return 1
 
     try:
         key = load_key(args.key)
@@ -805,6 +809,21 @@ def cmd_run(args) -> int:
                   file=sys.stderr)
             return 1
 
+    review_items_before = list(state["review_items"])
+    recorded = 0
+
+    def finish_save() -> None:
+        """Atualiza a lista de revisão e grava; se a rodada estava finalizada e algo mudou,
+        os documentos finais ficaram desatualizados e são removidos."""
+        runstate.refresh_review_items(state)
+        runstate.sync_rulings_from_disk(run_dir, state)
+        if (recorded or state["review_items"] != review_items_before) and \
+                runstate.invalidate_final(run_dir, state):
+            print("[aviso] As correções mudaram depois da finalização: os documentos finais "
+                  "foram removidos. Revise e gere-os de novo com:\n"
+                  f"  python grade.py finalize {shlex.quote(str(run_dir))}", file=sys.stderr)
+        runstate.save_state(run_dir, state)
+
     pending = runstate.pending_gradings(state)
     by_student = {}
     for sid, model in pending:
@@ -829,16 +848,17 @@ def cmd_run(args) -> int:
                 if g.error:
                     print(f"  ⚠ erro ({m}): {g.error}", file=sys.stderr)
                 runstate.record_grading(state, sid, m, g)
-            runstate.save_state(run_dir, state)
+                recorded += 1
+            runstate.save_state_preserving_rulings(run_dir, state)
     except KeyboardInterrupt:
         ex.shutdown(wait=False, cancel_futures=True)
+        finish_save()
         print(f"\nInterrompido. O progresso foi salvo; para retomar, rode:\n"
               f"  {_resume_command(args, models, run_dir)}", file=sys.stderr)
         return 130
     ex.shutdown(wait=True)
 
-    runstate.refresh_review_items(state)
-    runstate.save_state(run_dir, state)
+    finish_save()
     left = runstate.pending_gradings(state)
     if left:
         print(f"[aviso] {len(left)} correção(ões) com erro; para repetir, rode:\n"

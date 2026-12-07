@@ -177,3 +177,107 @@ def test_failed_gradings_hint_has_out_dir(tmp_path, monkeypatch, capsys):
     assert grade.main(run_args(out_dir)) == 0
     err = capsys.readouterr().err
     assert "--out-dir" in err and str(out_dir) in err
+
+
+def _mark_finalized(out_dir):
+    import runstate
+    st = runstate.load_state(out_dir)
+    st["finalized_at"] = "2026-12-07T10:00:00"
+    runstate.save_state(out_dir, st)
+    for name in runstate.FINAL_FILES:
+        (Path(out_dir) / name).write_text("antigo", encoding="utf-8")
+
+
+def test_rerun_with_new_gradings_invalidates_final_files(tmp_path, monkeypatch, capsys):
+    import runstate
+    out_dir = tmp_path / "r"
+    monkeypatch.setattr(grade, "grade_student", make_fake([], errored={("S01", M_B)}))
+    assert grade.main(run_args(out_dir)) == 0
+    _mark_finalized(out_dir)
+    capsys.readouterr()
+    monkeypatch.setattr(grade, "grade_student", make_fake([]))
+    assert grade.main(run_args(out_dir)) == 0
+    assert load(out_dir)["finalized_at"] is None
+    for name in runstate.FINAL_FILES:
+        assert not (out_dir / name).exists()
+    assert "documentos finais foram removidos" in capsys.readouterr().err
+
+
+def test_rerun_with_changed_review_items_invalidates_final_files(tmp_path, monkeypatch):
+    import runstate
+    out_dir = tmp_path / "r"
+    monkeypatch.setattr(grade, "grade_student", make_fake([]))
+    assert grade.main(run_args(out_dir)) == 0
+    _mark_finalized(out_dir)
+    st = load(out_dir)
+    st["review_items"] = []  # lista desatualizada (ex.: rodada interrompida)
+    runstate.save_state(out_dir, st)
+    assert grade.main(run_args(out_dir)) == 0
+    assert load(out_dir)["finalized_at"] is None
+    assert not (out_dir / "notas-finais.md").exists()
+
+
+def test_rerun_without_changes_keeps_final_files(tmp_path, monkeypatch):
+    out_dir = tmp_path / "r"
+    monkeypatch.setattr(grade, "grade_student", make_fake([]))
+    assert grade.main(run_args(out_dir)) == 0
+    _mark_finalized(out_dir)
+    calls = []
+    monkeypatch.setattr(grade, "grade_student", make_fake(calls))
+    assert grade.main(run_args(out_dir)) == 0
+    assert calls == []
+    assert load(out_dir)["finalized_at"] == "2026-12-07T10:00:00"
+    assert (out_dir / "notas-finais.md").read_text(encoding="utf-8") == "antigo"
+
+
+def test_run_keeps_rulings_saved_meanwhile_by_review_server(tmp_path, monkeypatch):
+    import runstate
+    out_dir = tmp_path / "r"
+    base = make_fake([])
+
+    def fake(model, system_prompt, key, answers, student_id="?"):
+        if (student_id, model) == ("S02", M_A):
+            # o servidor de revisão grava uma decisão enquanto a correção continua
+            other = runstate.load_state(out_dir)
+            runstate.set_ruling(out_dir, other, "S01", 1, 1.0, "decidido durante a rodada")
+        return base(model, system_prompt, key, answers, student_id)
+
+    monkeypatch.setattr(grade, "grade_student", fake)
+    assert grade.main(run_args(out_dir)) == 0
+    ruling = load(out_dir)["rulings"].get("S01:1")
+    assert ruling and ruling["points"] == 1.0 and ruling["note"] == "decidido durante a rodada"
+
+
+def test_interrupt_refreshes_review_items(tmp_path, monkeypatch):
+    import runstate
+    base = make_fake([])
+
+    def fake(model, system_prompt, key, answers, student_id="?"):
+        if student_id == "S02":
+            raise KeyboardInterrupt
+        return base(model, system_prompt, key, answers, student_id)
+
+    monkeypatch.setattr(grade, "grade_student", fake)
+    out_dir = tmp_path / "r"
+    assert grade.main(run_args(out_dir)) == 130
+    st = load(out_dir)
+    assert st["review_items"]  # S01 corrigido pelos dois modelos entra na auditoria
+    expected = json.loads(json.dumps(st))
+    runstate.refresh_review_items(expected)
+    assert st["review_items"] == expected["review_items"]
+
+
+def test_identical_models_are_rejected(tmp_path, monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(grade, "grade_student", make_fake(calls))
+    argv = ["run", "--key", KEY, "--answers", ANSWERS, "--system-prompt", PROMPT,
+            "--models", M_A, M_A, "--out-dir", str(tmp_path / "r")]
+    assert grade.main(argv) == 1
+    assert "[erro]" in capsys.readouterr().err
+    monkeypatch.setenv("QUIZ_GRADER_MODELS", f"{M_B}, {M_B}")
+    argv = ["run", "--key", KEY, "--answers", ANSWERS, "--system-prompt", PROMPT,
+            "--out-dir", str(tmp_path / "r")]
+    assert grade.main(argv) == 1
+    assert "[erro]" in capsys.readouterr().err
+    assert calls == []
+    assert not (tmp_path / "r" / "state.json").exists()
