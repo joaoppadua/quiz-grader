@@ -490,15 +490,23 @@ def _is_temperature_unsupported(err) -> bool:
     )
 
 
+# Modelos para os quais já avisamos que a temperatura customizada foi recusada.
+_TEMP_FALLBACK_WARNED: set = set()
+
+
 def _complete(litellm, model, messages):
     """Chama o modelo com temperatura baixa (0.2) por determinismo; se o modelo
     recusar a temperatura customizada, refaz a chamada sem enviá-la, deixando o
-    modelo usar sua temperatura padrão."""
+    modelo usar sua temperatura padrão (e avisa uma vez por modelo)."""
     kwargs = dict(model=model, messages=messages, num_retries=3)
     try:
         return litellm.completion(temperature=0.2, **kwargs)
     except Exception as e:  # noqa: BLE001
         if _is_temperature_unsupported(e):
+            if model not in _TEMP_FALLBACK_WARNED:
+                _TEMP_FALLBACK_WARNED.add(model)
+                print(f"[aviso] {model} não aceita temperatura customizada; "
+                      "usando a padrão do modelo.", file=sys.stderr)
             return litellm.completion(**kwargs)
         raise
 
@@ -507,6 +515,9 @@ def grade_student(model, system_prompt, key, answers, student_id="?") -> Grading
     """Chama o LLM para um aluno e devolve o Grading. Falha suave: nunca levanta."""
     import litellm  # import tardio: --dry-run e os testes não precisam do litellm
 
+    # O litellm imprime "Give Feedback / Get Help" em todo erro, mesmo nos que tratamos
+    # (fallback de temperatura, novas tentativas); falhas reais saem como "⚠ erro".
+    litellm.suppress_debug_info = True
     messages = build_messages(system_prompt, key, answers)
     last_err = None
     for _ in range(2):  # uma nova tentativa em caso de resposta não-parseável
