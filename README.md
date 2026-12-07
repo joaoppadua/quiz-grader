@@ -319,8 +319,9 @@ O padrão (os dois primeiros) exige **as duas chaves**, `GEMINI_API_KEY` e
 
 **Por que dois modelos?** A escolha do modelo **muda as notas**: em provas
 discursivas, modelos diferentes tendem a ser mais ou menos generosos (ver
-`tests/model-comparison/`; numa mesma prova, um chegou a dar ~9 pontos a mais que
-o outro). Em vez de apostar em um só, o script usa dois e leva à sua revisão
+`tests/model-comparison/`: na comparação de julho, numa escala de 0 a 100, o
+gemini-3.5-flash deu em média ~8,7 pontos a mais que o gpt-5.4). Em vez de
+apostar em um só, o script usa dois e leva à sua revisão
 justamente as respostas em que a escolha do modelo faria diferença. Onde eles
 concordam, a média vale; onde divergem, a palavra é sua — por justiça entre os
 alunos.

@@ -2,8 +2,11 @@
 """grade.py — corretor-assistente de provas discursivas via LLM.
 
 Lê um gabarito (YAML), as respostas dos alunos (CSV largo) e um prompt de
-sistema (Markdown), e escreve UM relatório em Markdown com notas sugeridas e
-observações, para o professor dar a palavra final.
+sistema (Markdown). `run` faz dois modelos corrigirem cada resposta e guarda
+tudo em runs/<prova>-<data>/state.json; `review` abre uma página local em que o
+professor decide onde os modelos divergem; `finalize` gera relatorio-final.md
+e notas-finais.md. Com --model (um só modelo), escreve um único relatório em
+Markdown com notas sugeridas e observações, como antes.
 
 Model-agnostic via LiteLLM: escolha os dois modelos com --models (padrão:
 gemini/gemini-4-carbon e openai/gpt-6.2-astra) ou um só com --model
