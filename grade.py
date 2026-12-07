@@ -69,6 +69,7 @@ class QResult:
     suggested_points: float
     max_points: float
     observation: str
+    error: str | None = None
 
 
 @dataclass
@@ -328,7 +329,7 @@ def extract_json(text: str) -> dict:
 
 def compute_total(grading: Grading, key: Key) -> float:
     """Soma os pontos por questão NO CÓDIGO (não confia na aritmética do modelo)."""
-    total = sum(q.suggested_points for q in grading.questions)
+    total = sum(q.suggested_points for q in grading.questions if q.error is None)
     return round(min(total, key.scale), 4)
 
 
@@ -341,15 +342,23 @@ def _grading_from_data(data: dict, key: Key, student_id: str) -> Grading:
             continue
     qresults = []
     for q in key.questions:
-        item = by_n.get(q.n, {})
-        try:
-            pts = float(item.get("suggested_points", 0))
-        except (TypeError, ValueError):
-            pts = 0.0
+        item = by_n.get(q.n)
+        error = None
+        pts = 0.0
+        if item is None:
+            error = "questão ausente na resposta do modelo"
+        else:
+            raw = item.get("suggested_points")
+            try:
+                pts = float(raw)
+            except (TypeError, ValueError):
+                pts = 0.0
+                error = f"pontuação ilegível: {raw}"
         pts = max(0.0, min(pts, q.max_points))
         qresults.append(QResult(
             n=q.n, suggested_points=round(pts, 4), max_points=q.max_points,
-            observation=str(item.get("observation", "") or "").strip(),
+            observation=str((item or {}).get("observation", "") or "").strip(),
+            error=error,
         ))
     g = Grading(
         student_id=student_id, questions=qresults,
@@ -424,7 +433,8 @@ def render_report(key: Key, results: list[Grading], id_to_name, model="?", gener
         else:
             per_q = {q.n: q for q in g.questions}
             cells = [
-                f"{fmt(per_q[q.n].suggested_points)} / {fmt(q.max_points)}" if q.n in per_q else "—"
+                ("⚠" if per_q[q.n].error else f"{fmt(per_q[q.n].suggested_points)} / {fmt(q.max_points)}")
+                if q.n in per_q else "—"
                 for q in key.questions
             ]
             row = [name] + cells + [f"{fmt(g.total)} / {fmt(g.max_total)}", ""]
@@ -441,7 +451,9 @@ def render_report(key: Key, results: list[Grading], id_to_name, model="?", gener
         L += [f"## {name} — sugerida {fmt(g.total)} / {fmt(g.max_total)}   ·   nota final: ____",
               "", "| Q | Pontos | Observação |", "|---|---|---|"]
         for q in g.questions:
-            L.append(f"| {q.n} | {fmt(q.suggested_points)} / {fmt(q.max_points)} | {_cell(q.observation)} |")
+            pts_cell = "⚠" if q.error else f"{fmt(q.suggested_points)} / {fmt(q.max_points)}"
+            obs_cell = _cell(q.error) if q.error else _cell(q.observation)
+            L.append(f"| {q.n} | {pts_cell} | {obs_cell} |")
         L += ["", f"**Geral:** {g.overall}"]
 
     return "\n".join(L) + "\n"

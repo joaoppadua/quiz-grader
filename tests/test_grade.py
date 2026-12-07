@@ -10,6 +10,7 @@ import grade  # noqa: E402
 from grade import (  # noqa: E402
     Grading,
     QResult,
+    _grading_from_data,
     anonymize,
     build_messages,
     compute_total,
@@ -237,6 +238,32 @@ def test_compute_total_sums_and_caps_at_scale():
         QResult(1, 3, 3, ""), QResult(2, 4, 4, ""), QResult(3, 99, 3, ""),
     ], "", 0, key.scale)
     assert compute_total(g_over, key) == 10  # limitado à escala
+
+
+def test_grading_from_data_missing_question_is_error():
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    g = _grading_from_data({"questions": [{"n": 1, "suggested_points": 2}]}, key, "S01")
+    assert g.questions[0].error is None
+    assert g.questions[1].error == "questão ausente na resposta do modelo"
+    assert g.questions[1].suggested_points == 0.0
+    assert g.total == 2  # questões com erro não somam
+
+
+def test_grading_from_data_unreadable_points_is_error():
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    g = _grading_from_data(
+        {"questions": [{"n": 1, "suggested_points": "muito bom"}]}, key, "S01")
+    assert "ilegível" in g.questions[0].error
+    g2 = _grading_from_data({"questions": [{"n": 1}]}, key, "S01")
+    assert "ilegível" in g2.questions[0].error
+    g3 = _grading_from_data({"questions": [{"n": 1, "suggested_points": "1.5"}]}, key, "S01")
+    assert g3.questions[0].error is None and g3.questions[0].suggested_points == 1.5
+
+
+def test_compute_total_ignores_error_results():
+    key = load_key(EXAMPLES / "grading_key.yaml")
+    g = Grading("S01", [QResult(1, 3, 3, "", "x"), QResult(2, 4, 4, "")], "", 0, key.scale)
+    assert compute_total(g, key) == 4
 
 
 # --------------------------------------------------------------------------- #
