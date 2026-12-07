@@ -163,3 +163,22 @@ def test_finalize_refreshes_stale_review_items(tmp_path):
         final_docs.finalize(tmp_path)
     assert runstate.load_state(tmp_path)["review_items"] == expected
     assert not (tmp_path / "notas-finais.md").exists()
+
+
+def test_agent_table_header_has_generation_time_and_run_dir(tmp_path):
+    state = divergent_state()
+    out = final_docs.render_agent_table(state, run_dir=tmp_path / "rodada", generated="2026-12-07T10:30:00")
+    head = out.split("| id |")[0]
+    assert "2026-12-07T10:30:00" in head
+    assert str(tmp_path / "rodada") in head
+
+
+def test_finalize_agent_table_records_run_dir(tmp_path):
+    state = divergent_state()
+    runstate.save_state(tmp_path, state)
+    for i in state["review_items"]:
+        runstate.set_ruling(tmp_path, state, i["student"], i["q"], 2.5)
+    _, table = final_docs.finalize(tmp_path)
+    head = table.read_text(encoding="utf-8").split("| id |")[0]
+    assert str(tmp_path) in head
+    assert runstate.load_state(tmp_path)["finalized_at"] in head

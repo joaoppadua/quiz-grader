@@ -150,10 +150,19 @@ def render_final_report(state: dict) -> str:
     return "\n".join(L).rstrip() + "\n"
 
 
-def render_agent_table(state: dict) -> str:
+def render_agent_table(
+    state: dict, run_dir: Optional[Path] = None, generated: Optional[str] = None
+) -> str:
     qs = [q["n"] for q in state["questions"]]
+    generated = generated or datetime.now().isoformat(timespec="seconds")
     L = [
         f"# Notas finais — {state['quiz']}",
+        "",
+        f"- Gerado em: {generated}",
+    ]
+    if run_dir is not None:
+        L.append(f"- Diretório da rodada: {Path(run_dir).resolve()}")
+    L += [
         "",
         "Tabela para lançar as notas na planilha da instituição.",
         "- Cada linha é um aluno; use `email` ou `matrícula` para localizá-lo.",
@@ -191,7 +200,8 @@ def finalize(run_dir: Path) -> Tuple[Path, Path]:
         raise NotReady(items)
     report_path, table_path = (run_dir / n for n in FINAL_FILES)
     report_path.write_text(render_final_report(state), encoding="utf-8")
-    table_path.write_text(render_agent_table(state), encoding="utf-8")
-    state["finalized_at"] = datetime.now().isoformat(timespec="seconds")
+    now = datetime.now().isoformat(timespec="seconds")
+    table_path.write_text(render_agent_table(state, run_dir=run_dir, generated=now), encoding="utf-8")
+    state["finalized_at"] = now
     save_state(run_dir, state)
     return report_path, table_path
