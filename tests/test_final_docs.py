@@ -1,0 +1,116 @@
+"""Testes das notas finais e dos documentos finais."""
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import final_docs  # noqa: E402
+import runstate  # noqa: E402
+from grade import Grading, QResult  # noqa: E402
+
+M_A, M_B = "model-a", "model-b"
+THRESHOLDS = {"icc": 0.75, "min_gap_flag": 0.05, "gap": 0.15, "outlier": 0.40, "audit_per_question": 0}
+
+
+def make_state(scale=10.0):
+    key = SimpleNamespace(
+        quiz="Prova",
+        scale=scale,
+        questions=[
+            SimpleNamespace(n=1, text="q1", model_answer="r1", max_points=5.0),
+            SimpleNamespace(n=2, text="q2", model_answer="r2", max_points=5.0),
+        ],
+    )
+    students = [
+        {"id": "S01", "name": "Ana", "email": "a@x", "matricula": "1", "answers": ["x", "y"]},
+        {"id": "S02", "name": "Bia", "email": "b@x", "matricula": "2", "answers": ["x", "y"]},
+        {"id": "S03", "name": "Caio", "email": "c@x", "matricula": "3", "answers": ["x", "y"]},
+    ]
+    return runstate.new_state(key, students, [M_A, M_B], dict(THRESHOLDS), "kh", "abcdef0123")
+
+
+def grading(sid, p1, p2):
+    return Grading(sid, [QResult(1, p1, 5.0, "o1"), QResult(2, p2, 5.0, "o2")], "ok", p1 + p2, 10.0, None)
+
+
+def fill(state, rows):
+    for sid, (a, b) in rows.items():
+        runstate.record_grading(state, sid, M_A, grading(sid, *a))
+        runstate.record_grading(state, sid, M_B, grading(sid, *b))
+    runstate.refresh_review_items(state)
+
+
+def divergent_state():
+    state = make_state()
+    # S01 q2 diverge muito (0 x 5); demais concordam
+    fill(state, {"S01": ((4, 0), (4, 5)), "S02": ((3, 4), (3, 4)), "S03": ((5, 5), (5, 5))})
+    return state
+
+
+def test_final_points_mean_and_ruling(tmp_path):
+    state = make_state()
+    runstate.record_grading(state, "S01", M_A, grading("S01", 2, 3))
+    runstate.record_grading(state, "S01", M_B, grading("S01", 3, 3))
+    assert final_docs.final_points(state, "S01", 1) == (2.5, "média")
+    runstate.record_grading(state, "S02", M_A, grading("S02", 1, 1))
+    assert final_docs.final_points(state, "S02", 1) == (None, "pendente")
+    runstate.set_ruling(tmp_path, state, "S01", 1, 1.5)
+    assert final_docs.final_points(state, "S01", 1) == (1.5, "professor")
+
+
+def test_final_total_rounds_once_half_up():
+    state = make_state()
+    runstate.record_grading(state, "S01", M_A, grading("S01", 3.25, 4.25))
+    runstate.record_grading(state, "S01", M_B, grading("S01", 3.0, 4.0))
+    # médias 3.125 + 4.125 = 7.25 -> 7.3
+    assert final_docs.final_total(state, "S01") == 7.3
+
+
+def test_final_total_capped_at_scale():
+    state = make_state(scale=7.0)
+    fill(state, {"S01": ((5, 5), (5, 5))})
+    assert final_docs.final_total(state, "S01") == 7.0
+
+
+def test_agent_table_has_names_and_one_decimal_total(tmp_path):
+    state = divergent_state()
+    runstate.set_ruling(tmp_path, state, "S01", 2, 4.5, "ok")
+    out = final_docs.render_agent_table(state)
+    assert "| id | nome | email | matrícula | Q1 | Q2 | total | revisadas |" in out
+    row = [l for l in out.splitlines() if l.startswith("| S01 ")][0]
+    cells = [c.strip() for c in row.strip("|").split("|")]
+    assert cells == ["S01", "Ana", "a@x", "1", "4", "4.5", "8.5", "Q2"]
+    row2 = [l for l in out.splitlines() if l.startswith("| S03 ")][0]
+    assert "| 10.0 |" in row2 and row2.rstrip().endswith("|  |")
+
+
+def test_report_marks_professor_cells(tmp_path):
+    state = divergent_state()
+    runstate.set_ruling(tmp_path, state, "S01", 2, 4.5, "nota do prof")
+    out = final_docs.render_final_report(state)
+    assert "Ana" in out and "4.5*" in out and "nota do prof" in out
+    assert "model-a" in out and "ICC" in out
+
+
+def test_finalize_refuses_when_required_undecided(tmp_path):
+    state = divergent_state()
+    runstate.save_state(tmp_path, state)
+    with pytest.raises(final_docs.NotReady) as ei:
+        final_docs.finalize(tmp_path)
+    assert ei.value.items
+    assert not (tmp_path / "relatorio-final.md").exists()
+    assert not (tmp_path / "notas-finais.md").exists()
+
+
+def test_finalize_writes_both_files(tmp_path):
+    state = divergent_state()
+    runstate.save_state(tmp_path, state)
+    for i in state["review_items"]:
+        runstate.set_ruling(tmp_path, state, i["student"], i["q"], 2.5)
+    report, table = final_docs.finalize(tmp_path)
+    assert report.name == "relatorio-final.md" and report.exists()
+    assert table.name == "notas-finais.md" and table.exists()
+    assert runstate.load_state(tmp_path)["finalized_at"]
