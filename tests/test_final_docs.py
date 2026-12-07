@@ -114,3 +114,15 @@ def test_finalize_writes_both_files(tmp_path):
     assert report.name == "relatorio-final.md" and report.exists()
     assert table.name == "notas-finais.md" and table.exists()
     assert runstate.load_state(tmp_path)["finalized_at"]
+
+
+def test_finalize_refuses_when_a_grading_is_missing(tmp_path):
+    state = make_state()
+    fill(state, {"S01": ((4, 4), (4, 4)), "S02": ((3, 3), (3, 3))})
+    runstate.record_grading(state, "S03", M_A, grading("S03", 5, 5))
+    runstate.save_state(tmp_path, state)
+    with pytest.raises(final_docs.NotReady) as ei:
+        final_docs.finalize(tmp_path)
+    assert {"student": "S03", "q": 1, "reason": "pendente"} in ei.value.items
+    assert not (tmp_path / "relatorio-final.md").exists()
+    assert not (tmp_path / "notas-finais.md").exists()

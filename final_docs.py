@@ -171,6 +171,10 @@ def finalize(run_dir: Path) -> Tuple[Path, Path]:
     if state is None:
         raise ValueError(f"Nenhum state.json em {run_dir}")
     items = undecided_required(state)
+    for st in state["students"]:
+        for q in state["questions"]:
+            if final_points(state, st["id"], q["n"])[1] == "pendente":
+                items.append({"student": st["id"], "q": q["n"], "reason": "pendente"})
     if items:
         raise NotReady(items)
     report_path, table_path = (run_dir / n for n in FINAL_FILES)
