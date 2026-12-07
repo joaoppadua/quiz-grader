@@ -26,12 +26,12 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### conda / mamba
+### uv (venv)
 
 ```bash
-# cria o ambiente (as deps PyPI vêm do requirements.txt) e o ativa
-conda env create -f environment.yml   # ou: mamba env create -f environment.yml
-conda activate quiz-grader            # ou: mamba activate quiz-grader
+# cria o .venv do projeto e instala as dependências nele
+uv venv
+uv pip install -r requirements.txt
 ```
 
 ### pixi
@@ -56,9 +56,11 @@ chaves: `GEMINI_API_KEY` e `OPENAI_API_KEY`. Só a chave do provedor de cada mod
 que você escolher com `--models` é necessária (modelos locais via Ollama não
 precisam de chave).
 
-> **Rodar.** Com o ambiente **ativado** (venv, conda ou mamba), os comandos são
-> idênticos — ex.: `python grade.py run --key examples/grading_key.yaml --answers
-> examples/answers.csv`. No **pixi** não precisa ativar nada: prefixe com
+> **Rodar.** Com o venv **ativado**, os comandos são idênticos — ex.: `python
+> grade.py run --key examples/grading_key.yaml --answers examples/answers.csv`.
+> No **uv** não precisa ativar nada: prefixe com `uv run` (ex.: `uv run python
+> grade.py run --key examples/grading_key.yaml --answers examples/answers.csv`).
+> No **pixi** também não: prefixe com
 > `pixi run` (ex.: `pixi run grade -- run --key examples/grading_key.yaml --answers
 > examples/answers.csv`). Para modelos locais via [Ollama](https://ollama.com),
 > nenhuma chave é necessária — nada sai da sua máquina.
@@ -346,10 +348,9 @@ compartilhe. A página de revisão roda só em `127.0.0.1` (não é acessível p
 Os testes usam **pytest** (ferramenta de desenvolvimento — fora do runtime, por
 isso não está no `requirements.txt`).
 
-- **conda / mamba** e **pixi** já trazem o pytest no ambiente:
-  - conda/mamba (ambiente ativo): `pytest tests/ -q`
-  - pixi: `pixi run test`
-- **venv + pip**: instale antes — `pip install pytest && pytest tests/ -q`
+- **pixi** já traz o pytest no ambiente: `pixi run test`
+- **uv**: instale antes — `uv pip install pytest && uv run python -m pytest tests/ -q`
+- **venv + pip**: instale antes — `pip install pytest && python -m pytest tests/ -q`
 
 Cobrem as funções puras (leitura do gabarito e do CSV, anonimização, soma da
 nota, montagem do prompt, concordância entre modelos, retomada da rodada, página
