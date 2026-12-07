@@ -18,5 +18,8 @@ __pycache__/
 report.md
 *.report.md
 
+# Rodadas de correção (contêm nomes e respostas dos alunos)
+runs/
+
 # Superpowers (área de trabalho local de execução de planos)
 .superpowers/
