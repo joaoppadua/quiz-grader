@@ -451,3 +451,10 @@ def test_resolve_identities_name_column_needs_no_roster():
     students, _ = load_answers(Path(__file__).resolve().parent.parent / "examples" / "answers.csv")
     ids = resolve_identities(students, None)
     assert ids[0]["name"] == "Ana Silva" and ids[0]["email"] == ""
+
+
+def test_resolve_identities_custom_id_column(tmp_path):
+    p = tmp_path / "c.csv"
+    p.write_text("Aluno(a),Q1\nAna Silva,resp\n", encoding="utf-8")
+    students, _ = load_answers(p, id_column="Aluno(a)")
+    assert resolve_identities(students, None)[0]["name"] == "Ana Silva"

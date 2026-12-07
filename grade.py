@@ -233,7 +233,7 @@ def load_answers(path, id_column=None):
             continue  # pula linhas totalmente vazias
         name = (r[id_idx].strip() if id_idx < len(r) else "") or "(sem nome)"
         answers = [(r[i].strip() if i < len(r) else "") for i in answer_idx]
-        fields = {norm[i]: (r[i].strip() if i < len(r) else "") for i in id_like}
+        fields = {norm[i]: (r[i].strip() if i < len(r) else "") for i in sorted(set(id_like) | {id_idx})}
         students.append(Student(name=name, answers=answers, fields=fields))
 
     return students, [header[i] for i in answer_idx]
@@ -295,6 +295,9 @@ def resolve_identities(students, roster=None) -> list:
         name = next((f[c] for c in NAME_COLUMNS if f.get(c)), "")
         email = next((f[c] for c in EMAIL_COLUMNS if f.get(c)), "").lower()
         matricula = next((f[c] for c in MATRICULA_COLUMNS if f.get(c)), "")
+        if not name and not email and s.name != "(sem nome)":
+            # coluna de identificação personalizada (--id-column): vale como nome
+            name = s.name
         entry = roster.get(email) if email else None
         if entry:
             name = name or entry.get("name", "")
