@@ -5,7 +5,8 @@ Lê um gabarito (YAML), as respostas dos alunos (CSV largo) e um prompt de
 sistema (Markdown), e escreve UM relatório em Markdown com notas sugeridas e
 observações, para o professor dar a palavra final.
 
-Model-agnostic via LiteLLM: escolha o modelo com --model
+Model-agnostic via LiteLLM: escolha os dois modelos com --models (padrão:
+gemini/gemini-4-carbon e openai/gpt-6.2-astra) ou um só com --model
 (ex.: gemini/gemini-3.5-flash, gpt-5.5, ollama/llama3.1, claude-sonnet-5).
 
 Privacidade: os nomes dos alunos NÃO são enviados à API. Cada aluno recebe um
@@ -13,9 +14,14 @@ id interno (S01, S02...) usado nas chamadas; os nomes são reanexados apenas
 localmente, na hora de escrever o relatório.
 
 Uso:
-    python grade.py --key examples/grading_key.yaml \\
-                    --answers examples/answers.csv --model gpt-5.5
-    python grade.py --key ... --answers ... --dry-run   # sem chamar a API
+    python grade.py run --key examples/grading_key.yaml \\
+                        --answers examples/answers.csv [--roster alunos.csv]
+        # dois modelos corrigem todos os alunos (retomável com o mesmo --out-dir)
+    python grade.py review runs/<prova>-<data>     # página local de revisão
+    python grade.py finalize runs/<prova>-<data>   # relatorio-final.md + notas-finais.md
+    python grade.py run --key ... --answers ... --dry-run   # sem chamar a API
+    python grade.py run --key ... --answers ... --model gpt-5.5
+        # legado: um único modelo, relatório simples (--out)
 """
 from __future__ import annotations
 

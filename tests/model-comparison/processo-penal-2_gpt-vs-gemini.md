@@ -7,6 +7,8 @@ Correção assistida por LLM da **mesma** prova (28 respostas, 2 questões, esca
 - **Primário: `gemini/gemini-3.5-flash`** — nas questões revisadas manualmente, foi o que mais se aproximou das notas desejadas pelo professor.
 - **Fallback OpenAI: `gpt-5.5`** (substitui o `gpt-5.4`) — fica entre o `gpt-5.4` e o Gemini, e bem mais perto do Gemini (|Δ| médio 8.7 → 4.9; dispersão menor, σ 7.6). É um modelo de *reasoning* que só aceita a temperatura padrão; o corretor trata isso sozinho (ver `_complete` em `grade.py`).
 
+- **2026-12-07:** desde esta data a correção usa **dois modelos** (`gemini/gemini-4-carbon` + `openai/gpt-6.2-astra`) com revisão do professor nas divergências, o que substitui a escolha de "um modelo por turma" acima.
+
 ## Agregado (nota total, 0–100)
 
 | Modelo | média | mediana | mín | máx | σ |
