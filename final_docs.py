@@ -9,6 +9,7 @@ from typing import List, Optional, Tuple
 from grade import _cell, fmt
 from runstate import (
     FINAL_FILES,
+    REASON_LABELS,
     compute_agreement,
     load_state,
     refresh_review_items_persisted,
@@ -16,12 +17,8 @@ from runstate import (
     undecided_required,
 )
 
-REASONS = {
-    "model_error": "erro de um modelo",
-    "gap": "divergência",
-    "outlier": "discrepância isolada",
-    "audit": "auditoria",
-}
+# Ordem das seções de itens revisados no relatório final.
+REPORT_REASONS = ("model_error", "gap", "outlier", "audit")
 
 
 class NotReady(Exception):
@@ -138,11 +135,11 @@ def render_final_report(state: dict) -> str:
         L += [f"**Total: {final_total(state, sid):.1f}**", ""]
     L += ["## Itens revisados", ""]
     names = {s["id"]: s["name"] for s in state["students"]}
-    for reason, label in REASONS.items():
+    for reason in REPORT_REASONS:
         items = [i for i in state["review_items"] if i["reason"] == reason]
         if not items:
             continue
-        L.append(f"### {label}")
+        L.append(f"### {REASON_LABELS[reason]}")
         for i in items:
             decided = "decidido" if f"{i['student']}:{i['q']}" in state["rulings"] else "não decidido"
             L.append(f"- {names.get(i['student'], i['student'])} — Q{i['q']} ({decided})")

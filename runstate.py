@@ -18,6 +18,14 @@ if TYPE_CHECKING:  # evita ciclos de importação
 
 STATE_FILE = "state.json"
 FINAL_FILES = ("relatorio-final.md", "notas-finais.md")
+# Rótulos dos motivos de revisão: os mesmos na página, no terminal e no relatório final.
+REASON_LABELS = {
+    "gap": "divergência",
+    "outlier": "discrepância extrema",
+    "model_error": "erro do modelo",
+    "audit": "auditoria aleatória",
+    "pendente": "correção pendente",
+}
 _TOL = 1e-9
 
 

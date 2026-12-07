@@ -182,3 +182,37 @@ def test_finalize_agent_table_records_run_dir(tmp_path):
     head = table.read_text(encoding="utf-8").split("| id |")[0]
     assert str(tmp_path) in head
     assert runstate.load_state(tmp_path)["finalized_at"] in head
+
+
+def test_reason_labels_shared_with_review_page_and_cli():
+    import grade
+    import review_server
+    expected = {
+        "gap": "divergência",
+        "outlier": "discrepância extrema",
+        "model_error": "erro do modelo",
+        "audit": "auditoria aleatória",
+        "pendente": "correção pendente",
+    }
+    assert runstate.REASON_LABELS == expected
+    assert final_docs.REASON_LABELS is runstate.REASON_LABELS
+    assert review_server.REASON_LABELS is runstate.REASON_LABELS
+    assert grade.REASON_LABELS is runstate.REASON_LABELS
+
+
+def test_final_report_uses_page_labels(tmp_path):
+    state = make_state()
+    # S01 Q1: só um modelo pontuou (erro do modelo); S02 Q1: divergência; demais: auditoria
+    runstate.record_grading(state, "S01", M_A, grading("S01", 4, 4))
+    g = grading("S01", 4, 4)
+    g.questions[0].error = "ilegível"
+    runstate.record_grading(state, "S01", M_B, g)
+    fill(state, {"S02": ((5, 4), (0, 4)), "S03": ((3, 3), (3, 3))})
+    state["thresholds"]["audit_per_question"] = 1
+    runstate.refresh_review_items(state)
+    out = final_docs.render_final_report(state)
+    reasons = {i["reason"] for i in state["review_items"]}
+    assert {"model_error", "gap", "audit"} <= reasons
+    for reason in reasons:
+        assert f"### {runstate.REASON_LABELS[reason]}" in out
+    assert "### erro do modelo" in out and "### auditoria aleatória" in out

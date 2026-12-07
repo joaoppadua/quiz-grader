@@ -15,18 +15,17 @@ from pathlib import Path
 from typing import List, Optional
 
 import final_docs
-from runstate import compute_agreement, load_state, refresh_review_items_persisted, set_ruling
+from runstate import (
+    REASON_LABELS,
+    compute_agreement,
+    load_state,
+    refresh_review_items_persisted,
+    set_ruling,
+)
 
 PAGE = Path(__file__).resolve().parent / "review_page.html"
 HOST = "127.0.0.1"
 REQUIRED_REASONS = ("gap", "outlier", "model_error", "pendente")
-REASON_LABELS = {
-    "gap": "divergência",
-    "outlier": "discrepância extrema",
-    "model_error": "erro do modelo",
-    "audit": "auditoria aleatória",
-    "pendente": "correção pendente",
-}
 
 
 def parse_points(raw: str) -> float:

@@ -596,11 +596,7 @@ SUBCOMMANDS = {"run", "review", "finalize"}
 DEFAULT_MODELS = ["gemini/gemini-4-carbon", "openai/gpt-6.2-astra"]
 DEFAULT_THRESHOLDS = {"icc": 0.75, "min_gap_flag": 0.05, "gap": 0.15,
                       "outlier": 0.40, "audit_per_question": 2}
-REASON_LABELS = {
-    "gap": "divergência", "outlier": "discrepância extrema",
-    "model_error": "erro do modelo", "pendente": "correção pendente",
-    "audit": "auditoria",
-}
+REASON_LABELS = runstate.REASON_LABELS
 
 
 def _slug(text: str, limit: int = 40) -> str:
